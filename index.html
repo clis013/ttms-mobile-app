@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TTMS Mobile - UTM Timetable System</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+  <!-- FRONTEND APP SHELL: Wraps the whole mobile view (402x874 ratio on desktop, full screen on phone) -->
+  <div id="app" class="app-shell">
+    <!-- TOP HEADER BAR: Hidden on the Login page. Shows back arrow on inner pages, UTM TTMS logo, and notification bell -->
+    <header v-if="route.name !== 'login'" class="app-header">
+      <div class="header-inner" :class="{ 'header-centered': canGoBack }">
+        <div v-if="canGoBack" class="header-left">
+          <button type="button" class="header-back-btn" aria-label="Go back" @click="goBack">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#FEB254" stroke-width="2.6" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <a href="#/home" class="brand-lockup" @click.prevent="navigate({ name: 'home' })">
+          <img src="assets/TTMSLogo.png" alt="UTM Timetable System" class="brand-logo-img" />
+        </a>
+
+        <div class="header-right">
+          <button type="button" class="header-bell-btn" aria-label="Announcements" title="Announcements"
+            @click="navigate({ name: 'announcement' })">
+            <svg viewBox="358 22 24 29" width="23" height="28" fill="none" aria-hidden="true">
+              <path
+                d="M358.667 46.3712V43.5379H361.5V33.6212C361.5 31.6615 362.09 29.9261 363.271 28.415C364.451 26.8803 365.986 25.8768 367.875 25.4046V24.4129C367.875 23.8226 368.076 23.3268 368.477 22.9254C368.902 22.5004 369.41 22.2879 370 22.2879C370.59 22.2879 371.086 22.5004 371.488 22.9254C371.913 23.3268 372.125 23.8226 372.125 24.4129V25.4046C374.014 25.8768 375.549 26.8803 376.729 28.415C377.91 29.9261 378.5 31.6615 378.5 33.6212V43.5379H381.333V46.3712H358.667ZM370 50.6212C369.221 50.6212 368.548 50.3497 367.981 49.8067C367.438 49.24 367.167 48.5671 367.167 47.7879H372.833C372.833 48.5671 372.55 49.24 371.983 49.8067C371.44 50.3497 370.779 50.6212 370 50.6212ZM364.333 43.5379H375.667V33.6212C375.667 32.0629 375.112 30.7289 374.002 29.6192C372.892 28.5094 371.558 27.9546 370 27.9546C368.442 27.9546 367.108 28.5094 365.998 29.6192C364.888 30.7289 364.333 32.0629 364.333 33.6212V43.5379Z"
+                fill="#FEB254" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN PAGE VIEW: Switches between modular page components using v-if on route.name -->
+    <main class="page-content" :class="'page-' + route.name">
+      <div class="container">
+        <login-page v-if="route.name === 'login'" @login-success="handleLoginSuccess"></login-page>
+
+        <home-page v-else-if="route.name === 'home'" :current-role="currentRole" @navigate="navigate"></home-page>
+
+        <announcement-page v-else-if="route.name === 'announcement'"></announcement-page>
+
+        <timetable-page v-else-if="route.name === 'timetable'" :current-role="currentRole"></timetable-page>
+
+        <curriculum-page v-else-if="route.name === 'curriculum'" :current-role="currentRole" @navigate="navigate"></curriculum-page>
+
+        <curriculum-section-list-page v-else-if="route.name === 'curriculum-sections'" :route-params="route.params"
+          @navigate="navigate"></curriculum-section-list-page>
+
+        <curriculum-section-detail-page v-else-if="route.name === 'curriculum-section-detail'"
+          :route-params="route.params"></curriculum-section-detail-page>
+
+        <lecturer-list-page v-else-if="route.name === 'lecturers'" @navigate="navigate"></lecturer-list-page>
+
+        <lecturer-detail-page v-else-if="route.name === 'lecturer-detail'"
+          :route-params="route.params"></lecturer-detail-page>
+
+        <student-list-page v-else-if="route.name === 'students'"></student-list-page>
+
+        <venue-list-page v-else-if="route.name === 'venues'"></venue-list-page>
+
+        <events-page v-else-if="route.name === 'events'"></events-page>
+
+        <more-demo-page v-else-if="route.name === 'more'"></more-demo-page>
+
+        <star-page v-else-if="route.name === 'star'"></star-page>
+
+        <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole"></analysis-page>
+
+        <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"
+          @logout="handleLogout"></profile-setting-page>
+      </div>
+    </main>
+
+    <!-- Floating Demo Role Switcher (Bottom-Right above Bottom Nav) -->
+    <div v-if="route.name !== 'login'" class="role-fab-wrap">
+      <div v-if="roleMenuOpen" class="role-fab-menu" role="menu" aria-label="Switch Demo Role">
+        <button v-for="r in demoRoles" :key="r" type="button" role="menuitemradio" class="role-fab-option"
+          :class="{ active: currentRole === r }" :aria-checked="currentRole === r" @click="switchRole(r)">
+          {{ r }}
+        </button>
+      </div>
+
+      <button type="button" class="role-fab-btn" :aria-label="'Switch role (current: ' + currentRole + ')'"
+        :title="'Current role: ' + currentRole + ' (click to switch)'" aria-haspopup="menu"
+        :aria-expanded="roleMenuOpen" @click="roleMenuOpen = !roleMenuOpen">
+        <span class="role-fab-code">{{ roleShortCode }}</span>
+      </button>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR: Shows Home, Star, Analysis, and Profile icons (hidden on Login page) -->
+    <bottom-nav v-if="route.name !== 'login'" :current-route="route.name" @navigate="navigate"></bottom-nav>
+  </div>
+
+  <!-- FRONTEND FRAMEWORKS (Loaded from CDN: Vue.js 3 for UI, Google Charts API for graphs) -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- Google Charts API -->
+  <script src="https://www.gstatic.com/charts/loader.js"></script>
+
+  <!-- DATA & AUTH SERVICES (Classic scripts so opening index.html via file:// works without CORS blocks) -->
+  <script src="js/services/storage.js"></script>
+  <script src="js/services/auth.js"></script>
+  <script src="js/services/api.js"></script>
+
+  <!-- REUSABLE UI COMPONENTS -->
+  <script src="js/components/BottomNav.js"></script>
+
+  <!-- SHARED & ROLE-ADAPTIVE PAGES (Used across Student, Lecturer, Admin) -->
+  <script src="js/pages/shared/LoginPage.js"></script>
+  <script src="js/pages/shared/HomePage.js"></script>
+  <script src="js/pages/shared/AnnouncementPage.js"></script>
+  <script src="js/pages/shared/TimetablePage.js"></script>
+  <script src="js/pages/shared/CurriculumPage.js"></script>
+  <script src="js/pages/shared/CurriculumSectionListPage.js"></script>
+  <script src="js/pages/shared/LecturerListPage.js"></script>
+  <script src="js/pages/shared/LecturerDetailPage.js"></script>
+  <script src="js/pages/shared/VenueListPage.js"></script>
+  <script src="js/pages/shared/EventsPage.js"></script>
+  <script src="js/pages/shared/MoreDemoPage.js"></script>
+  <script src="js/pages/shared/StarPage.js"></script>
+  <script src="js/pages/shared/AnalysisPage.js"></script>
+  <script src="js/pages/shared/ProfileSettingPage.js"></script>
+
+  <!-- STUDENT-ONLY PAGES -->
+  <script src="js/pages/student/CurriculumSectionDetailPage.js"></script>
+
+  <!-- ADMIN-ONLY PAGES (Guarded in js/app.js ROLE_ONLY_ROUTES) -->
+  <script src="js/pages/admin/StudentListPage.js"></script>
+
+  <!-- MAIN APP CONTROLLER: Boots Vue Options API app and mounts #app -->
+  <script src="js/app.js"></script>
+</body>
+
+</html>
