@@ -450,8 +450,8 @@ const api = {
     const session = auth.getSession();
     if (!session.adminSessionId) return null;
     const sem = await this.getActiveSessionSemester();
-    const tints = ["#EDE1CF", "#E5E8EB", "#ECE2DF", "#EAE0D3", "#E3E7DF", "#E8E3EF"];
-    const shirts = ["#6A1517", "#3E62A7", "#89191C", "#5C4338", "#4C5E44", "#4A5A6A"];
+    const tints = ["#E3EFF6", "#E8F0F7", "#FFF4DB", "#E6F4F1", "#EAEFF5", "#E0F2FE"];
+    const shirts = ["#001540", "#005B82", "#0077A8", "#1E3A5F", "#2B6CB0", "#475569"];
     return this.cachedFetch(`lecturers_${sem.sesi}_${sem.semester}`, async () => {
       const rows = await this.getJson("", {
         entity: "pensyarah",
@@ -487,8 +487,8 @@ const api = {
     const session = auth.getSession();
     if (!session.adminSessionId) return null;
     const sem = await this.getActiveSessionSemester();
-    const tints = ["#EDE1CF", "#E5E8EB", "#ECE2DF", "#EAE0D3", "#E3E7DF", "#E8E3EF"];
-    const shirts = ["#6A1517", "#3E62A7", "#89191C", "#5C4338", "#4C5E44", "#4A5A6A"];
+    const tints = ["#E3EFF6", "#E8F0F7", "#FFF4DB", "#E6F4F1", "#EAEFF5", "#E0F2FE"];
+    const shirts = ["#001540", "#005B82", "#0077A8", "#1E3A5F", "#2B6CB0", "#475569"];
     return this.cachedFetch(`students_${sem.sesi}_${sem.semester}`, async () => {
       const allRows = [];
       let offset = 0;

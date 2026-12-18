@@ -164,9 +164,9 @@ export default {
           pieSliceText: "none",
           pieStartAngle: 0,
           slices: {
-            0: { color: "#4285F4" },
-            1: { color: "#A78BFA" },
-            2: { color: "#F6B26B" }
+            0: { color: "#0077A8" },
+            1: { color: "#001540" },
+            2: { color: "#FEB254" }
           },
           chartArea: { left: 10, right: 10, top: 10, bottom: 10 },
           tooltip: { text: "percentage" }
@@ -276,16 +276,16 @@ export default {
               <div v-if="!chartReady" class="prof-chart-fallback" aria-hidden="true">
                 <svg viewBox="0 0 260 190" width="250" height="184">
                   <g transform="translate(130, 95)">
-                    <circle r="54" fill="none" stroke="#4285F4" stroke-width="34" stroke-dasharray="196.4 339.3" transform="rotate(-90)" />
-                    <circle r="54" fill="none" stroke="#A78BFA" stroke-width="34" stroke-dasharray="89.2 339.3" transform="rotate(118.4)" />
-                    <circle r="54" fill="none" stroke="#F6B26B" stroke-width="34" stroke-dasharray="53.7 339.3" transform="rotate(213.1)" />
+                    <circle r="54" fill="none" stroke="#0077A8" stroke-width="34" stroke-dasharray="196.4 339.3" transform="rotate(-90)" />
+                    <circle r="54" fill="none" stroke="#001540" stroke-width="34" stroke-dasharray="89.2 339.3" transform="rotate(118.4)" />
+                    <circle r="54" fill="none" stroke="#FEB254" stroke-width="34" stroke-dasharray="53.7 339.3" transform="rotate(213.1)" />
                   </g>
-                  <text x="200" y="102" font-size="8" fill="#561928">Programming Technique</text>
-                  <text x="200" y="112" font-size="8" fill="#561928">57.9%</text>
-                  <text x="12" y="94" font-size="8" fill="#561928">Digital Logic</text>
-                  <text x="12" y="104" font-size="8" fill="#561928">26.3%</text>
-                  <text x="52" y="18" font-size="8" fill="#561928">Geometric Modeling</text>
-                  <text x="72" y="28" font-size="8" fill="#561928">15.8%</text>
+                  <text x="200" y="102" font-size="8" fill="#004763">Programming Technique</text>
+                  <text x="200" y="112" font-size="8" fill="#004763">57.9%</text>
+                  <text x="12" y="94" font-size="8" fill="#004763">Digital Logic</text>
+                  <text x="12" y="104" font-size="8" fill="#004763">26.3%</text>
+                  <text x="52" y="18" font-size="8" fill="#004763">Geometric Modeling</text>
+                  <text x="72" y="28" font-size="8" fill="#004763">15.8%</text>
                 </svg>
               </div>
 

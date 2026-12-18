@@ -49,9 +49,10 @@
 
         <venue-list-page v-else-if="route.name === 'venues'" ref="venueListPage"></venue-list-page>
 
-        <star-page v-else-if="route.name === 'star'"></star-page>
+        <star-page v-else-if="route.name === 'star'" :current-role="currentRole" @navigate="navigate"></star-page>
 
-        <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole" :route-params="route.params"></analysis-page>
+        <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole"
+          :route-params="route.params"></analysis-page>
 
         <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"
           @logout="handleLogout"></profile-setting-page>

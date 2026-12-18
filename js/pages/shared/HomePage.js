@@ -5,9 +5,10 @@ import auth from "../../services/auth.js";
  * HomePage.js — FRONTEND VIEW (Options API: Role-Based Dashboard / Home Screen)
  * -----------------------------------------------------------------------------
  * Displays:
+ *  1. Top Analytic Hero Header + Overlapping 3-Column Metric Card
  *  2. Quick Action Grid (buttons change based on Student/Lecturer vs Admin)
- *  3. Right/Bottom Panel:
- *     - Student & Lecturer: Upcoming Schedule cards for today
+ *  3. Bottom Panel:
+ *     - Student & Lecturer: Upcoming Schedule cards
  *     - Admin: Attention/Alert list (clashes, unassigned sections, full capacity)
  */
 export default {
@@ -21,6 +22,10 @@ export default {
   emits: ["navigate"],
   data() {
     return {
+      rawTimetable: null,
+      loadingTimetable: false,
+      adminProgrammeCount: 12,
+      adminVenueCount: 111,
 
       // TODO (TEAMMATE): Fallback sample schedules — replaced via api.getTimetable() in loadHomeData()
       studentSchedules: [
@@ -173,36 +178,120 @@ export default {
     // Chooses Lecturer or Student upcoming classes (Admin sees alerts instead)
     activeSchedules() {
       return this.currentRole === "Lecturer" ? this.lecturerSchedules : this.studentSchedules;
+    },
+
+    // Finds the next upcoming class (Mon-Fri) from the live timetable relative to now
+    nextClass() {
+      if (!Array.isArray(this.rawTimetable) || !this.rawTimetable.length) return null;
+      const order = ["mon", "tue", "wed", "thu", "fri"];
+      const labels = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" };
+      const now = new Date();
+      const jsToKey = [null, "mon", "tue", "wed", "thu", "fri", null];
+      const todayIdx = order.indexOf(jsToKey[now.getDay()]);
+      const nowScore = todayIdx === -1 ? (now.getDay() === 6 ? 5 * 24 : -1) : todayIdx * 24 + now.getHours();
+
+      const slots = this.rawTimetable
+        .filter((s) => order.includes(s.dayKey))
+        .map((s) => ({ ...s, score: order.indexOf(s.dayKey) * 24 + (Number(s.startHour) || 0) }))
+        .sort((a, b) => a.score - b.score);
+      if (!slots.length) return null;
+
+      const next = slots.find((s) => s.score > nowScore) || slots[0];
+      const start = Number(next.startHour) || 8;
+      const end = start + (Number(next.durationHours) || 1);
+      return {
+        title: next.title || next.code,
+        when: `${labels[next.dayKey]} ${start}:00-${end}:00`,
+        venue: next.venue || "-"
+      };
+    },
+
+    // Computes 3 summary KPI metrics for the top overlapping analytic card
+    homeMetrics() {
+      if (this.currentRole === "Admin") {
+        return [
+          { value: String(this.adminProgrammeCount), label: "Programmes" },
+          { value: String(this.adminVenueCount), label: "Venues" },
+          { value: String(this.adminAlerts.length), label: "Active\nAlerts" }
+        ];
+      }
+
+      if (Array.isArray(this.rawTimetable)) {
+        let totalHours = 0;
+        const courseCodes = new Set();
+        const occupiedSlots = new Map();
+        let clashCount = 0;
+
+        this.rawTimetable.forEach((item) => {
+          const dur = Number(item.durationHours) || 1;
+          totalHours += dur;
+          if (item.code) courseCodes.add(item.code);
+
+          const start = Number(item.startHour) || 8;
+          for (let h = start; h < start + dur; h++) {
+            const key = `${item.dayKey}_${h}`;
+            if (occupiedSlots.has(key)) {
+              clashCount += 1;
+            } else {
+              occupiedSlots.set(key, true);
+            }
+          }
+        });
+
+        return [
+          { value: String(totalHours), label: "Weekly\nHours" },
+          { value: String(courseCodes.size), label: "Courses" },
+          { value: String(clashCount), label: "Clashes" }
+        ];
+      }
+
+      const fallbackList = this.activeSchedules;
+      const uniqueCourses = new Set(fallbackList.map((s) => (s.course || "").split(" ")[0]).filter(Boolean));
+      return [
+        { value: this.currentRole === "Lecturer" ? "14" : "15", label: "Weekly\nHours" },
+        { value: String(uniqueCourses.size || 5), label: "Courses" },
+        { value: "0", label: "Clashes" }
+      ];
     }
   },
   watch: {
     // Reload dashboard data whenever the demo role switcher changes
-    currentRole: "loadHomeData"
+    currentRole() {
+      this.rawTimetable = null;
+      this.loadHomeData();
+    }
   },
   mounted() {
     this.loadHomeData();
   },
   methods: {
-    // Loads announcements, Admin alerts, and today's class schedule from api.js
+    // Loads Admin alerts/counts or Student/Lecturer timetable metrics & schedule from api.js
     async loadHomeData() {
       const session = auth.getSession();
 
-      // CURRENT: Calls `api.getAnnouncements()`, `api.getAdminAlerts()`, and `api.getTimetable()`,
-      //          falling back to sample arrays while `api.js` stubs return `null`.
-      // WHAT TO CHANGE:
-      //   - SinQi: Implement `api.getTimetable()` (using `pelajar_subjek` / `pensyarah_subjek` + `jadual_subjek`)
-      //            and filter/sort by today's `hari` so Upcoming Schedule shows today's real classes.
-      //   - Vera : Implement `api.getAdminAlerts()` (calculate Venue/Lecturer/Cohort clashes across TTMS)
-      //            and wire the "Clash" quick button (`route: "analysis"`) to jump to Clash Detection.
-      //   - Team : Implement `api.getAnnouncements()` using `api.localDbUrl` (TTMS has no announcement API).
+      if (this.currentRole === "Admin") {
+        const [remoteAlerts, curriculums, venues] = await Promise.all([
+          api.getAdminAlerts(),
+          api.getCurriculums(),
+          api.getVenues()
+        ]);
+        if (remoteAlerts) this.adminAlerts = remoteAlerts;
+        if (Array.isArray(curriculums) && curriculums.length) {
+          const uniqueCodes = new Set(curriculums.map((c) => c.code || c.kod_kursus).filter(Boolean));
+          this.adminProgrammeCount = uniqueCodes.size || curriculums.length;
+        }
+        if (Array.isArray(venues) && venues.length) {
+          this.adminVenueCount = venues.length;
+        }
+        return;
+      }
+
       const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
-      const [remoteAlerts, remoteSchedule] = await Promise.all([
-        this.currentRole === "Admin" ? api.getAdminAlerts() : Promise.resolve(null),
-        this.currentRole !== "Admin" ? api.getTimetable(this.currentRole, userId) : Promise.resolve(null)
-      ]);
-      if (remoteAlerts) this.adminAlerts = remoteAlerts;
+      this.loadingTimetable = true;
+      const remoteSchedule = await api.getTimetable(this.currentRole, userId);
       if (remoteSchedule) {
-        // Map weekly timetable slots -> today's upcoming card shape: { id, startTime, endTime, course, section, venue }
+        this.rawTimetable = remoteSchedule;
+        // Map weekly timetable slots -> upcoming card shape: { id, startTime, endTime, course, section, venue }
         const mapped = remoteSchedule.map((item) => ({
           id: item.id,
           startTime: `${item.startHour}:00`,
@@ -214,36 +303,76 @@ export default {
         if (this.currentRole === "Lecturer") this.lecturerSchedules = mapped;
         else this.studentSchedules = mapped;
       }
+      this.loadingTimetable = false;
     },
 
-    // Quick-button page navigation helper
-    go(route) {
-      if (!route) return;
-      this.$emit("navigate", { name: route });
+    // Quick-button & card page navigation helper (supports button objects with params or route strings)
+    go(target) {
+      if (!target) return;
+      if (typeof target === "object") {
+        if (!target.route) return;
+        this.$emit("navigate", { name: target.route, params: target.params || {} });
+        return;
+      }
+      this.$emit("navigate", { name: target });
     }
   },
   /*
    * TEMPLATE — HTML OUTPUT:
-   * Left/top column renders the Announcement carousel + Quick Action buttons;
-   * right/bottom column renders Today's Upcoming Schedule (Student/Lecturer) or
-   * the Attention Alert List (Admin).
+   * Renders Top Hero + Metric Card -> Quick Action Buttons -> Upcoming Schedule (or Admin Alerts).
    */
   template: `
     <div class="home-layout">
-      <!-- Primary Section: Quick Actions -->
-      <div class="home-primary-col">
-        <!-- Quick Buttons Section -->
-        <section aria-label="Quick Actions">
-          <div class="quick-grid">
-            <button
-              v-for="btn in quickButtons"
-              :key="btn.id"
-              type="button"
-              class="quick-btn"
-              :class="{ 'quick-inactive': !btn.route }"
-              :aria-disabled="!btn.route ? 'true' : null"
-              @click="go(btn.route)"
-            >
+      <!-- Top Hero (Star design): Header Band + Next Class Card + Overlapping Metric Card -->
+      <div class="star-hero-wrap">
+        <div class="star-hero-bg" :class="{ 'home-hero-compact': currentRole === 'Admin' }" aria-hidden="true"></div>
+
+        <h2 class="star-hero-title">{{ currentRole === 'Admin' ? 'Faculty Overview' : 'Your Next Class' }}</h2>
+
+        <article v-if="currentRole !== 'Admin'" class="star-next-card" @click="go('timetable')">
+          <template v-if="nextClass">
+            <h3 class="star-next-title">{{ nextClass.title }}</h3>
+            <div class="star-next-meta">
+              <span class="star-next-meta-item">
+                <svg class="star-next-icon-people" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                </svg>
+                <span>{{ nextClass.when }}</span>
+              </span>
+              <span class="star-next-meta-item">
+                <svg class="star-next-icon-pin" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+                </svg>
+                <span>{{ nextClass.venue }}</span>
+              </span>
+            </div>
+          </template>
+          <h3 v-else class="star-next-title">{{ loadingTimetable ? 'Loading your timetable…' : 'No class scheduled this week' }}</h3>
+        </article>
+
+        <div class="star-metrics-card">
+          <div v-for="(m, idx) in homeMetrics" :key="idx" class="star-metric-col">
+            <span class="star-metric-val">{{ m.value }}</span>
+            <span class="star-metric-lbl">{{ m.label }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lower Dashboard Body: Quick Buttons -> Upcoming Schedule / Alerts -->
+      <div class="home-body">
+        <div class="home-primary-col">
+          <!-- Quick Buttons Section -->
+          <section aria-label="Quick Actions">
+            <div class="quick-grid">
+              <button
+                v-for="btn in quickButtons"
+                :key="btn.id"
+                type="button"
+                class="quick-btn"
+                :class="{ 'quick-inactive': !btn.route }"
+                :aria-disabled="!btn.route ? 'true' : null"
+                @click="go(btn)"
+              >
               <span class="quick-tile" aria-hidden="true">
                 <!-- What's new (Megaphone) -->
                 <svg v-if="btn.icon === 'megaphone'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -256,7 +385,7 @@ export default {
                 <svg v-else-if="btn.icon === 'timetable'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="4" width="15" height="14" rx="2" />
                   <path d="M7 2v4M14 2v4M3 9h15" />
-                  <circle cx="17" cy="17" r="4.5" fill="#A41015" />
+                  <circle cx="17" cy="17" r="4.5" fill="#004E7C" />
                   <path d="M17 15v2.2l1.5 1" />
                 </svg>
 
@@ -394,6 +523,7 @@ export default {
           No upcoming classes scheduled today.
         </div>
       </section>
+      </div>
     </div>
   `
 };

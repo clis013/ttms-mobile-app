@@ -133,10 +133,10 @@ export default {
         teachingDays: 4,
         peakDay: "Tue (4h)",
         courseHours: [
-          { code: "SECV3104", name: "Application Development", sections: 2, hours: 6, color: "#4285F4" },
-          { code: "SECI1013", name: "Discrete Structure", sections: 1, hours: 3, color: "#A78BFA" },
-          { code: "SECV3213", name: "Computer Graphics", sections: 1, hours: 3, color: "#F6B26B" },
-          { code: "SECV2113", name: "Human Computer Interaction", sections: 1, hours: 2, color: "#4EB89B" }
+          { code: "SECV3104", name: "Application Development", sections: 2, hours: 6, color: "#0077A8" },
+          { code: "SECI1013", name: "Discrete Structure", sections: 1, hours: 3, color: "#001540" },
+          { code: "SECV3213", name: "Computer Graphics", sections: 1, hours: 3, color: "#FEB254" },
+          { code: "SECV2113", name: "Human Computer Interaction", sections: 1, hours: 2, color: "#2EB8AC" }
         ],
         dailyHours: [
           { day: "Sun", hours: 0, gap: 0 },
@@ -410,7 +410,7 @@ export default {
           label: d.day,
           value: d.hours,
           pct: Math.round((d.hours / max) * 100),
-          color: "#89191C"
+          color: "#0077A8"
         }));
       }
       if (this.currentRole === "Lecturer" && this.activeTab === "timetable") {
@@ -419,7 +419,7 @@ export default {
           label: d.day,
           value: d.hours,
           pct: Math.round((d.hours / max) * 100),
-          color: "#89191C"
+          color: "#0077A8"
         }));
       }
       if (this.currentRole === "Lecturer" && this.activeTab === "workload") {
@@ -437,7 +437,7 @@ export default {
           label: h.label,
           value: h.students,
           pct: Math.round((h.students / max) * 100),
-          color: h.students >= 550 ? "#BC080D" : "#F49C2F"
+          color: h.students >= 550 ? "#D97706" : "#0077A8"
         }));
       }
       if (this.currentRole === "Admin" && this.activeTab === "course") {
@@ -446,7 +446,7 @@ export default {
           label: c.code.slice(0, 8),
           value: c.students,
           pct: Math.round((c.students / max) * 100),
-          color: c.status.includes("Low") ? "#F49C2F" : "#89191C"
+          color: c.status.includes("Low") ? "#FEB254" : "#0077A8"
         }));
       }
       return [];
@@ -556,13 +556,13 @@ export default {
           legend: { position: "none" },
           chartArea: { left: 34, right: 10, top: 12, bottom: 26 },
           hAxis: {
-            textStyle: { color: "#6A1517", fontSize: 10 },
+            textStyle: { color: "#004763", fontSize: 10 },
             slantedText: false
           },
           vAxis: {
             minValue: 0,
-            textStyle: { color: "#6A1517", fontSize: 10 },
-            gridlines: { color: "#F1E3C6" }
+            textStyle: { color: "#004763", fontSize: 10 },
+            gridlines: { color: "#E2EEF6" }
           }
         };
 
@@ -579,10 +579,10 @@ export default {
             legend: { position: "none" },
             pieSliceText: "value",
             slices: {
-              0: { color: "#4285F4" },
-              1: { color: "#A78BFA" },
-              2: { color: "#F6B26B" },
-              3: { color: "#4EB89B" }
+              0: { color: "#0077A8" },
+              1: { color: "#001540" },
+              2: { color: "#FEB254" },
+              3: { color: "#2EB8AC" }
             },
             chartArea: { left: 8, right: 8, top: 8, bottom: 8 }
           });
@@ -593,15 +593,15 @@ export default {
         if (this.currentRole === "Admin" && this.activeTab === "course") {
           const rows = [["Course", "Students", { role: "style" }]];
           this.adminData.courses.forEach((c) => {
-            rows.push([c.code, c.students, c.status.includes("Low") ? "#F49C2F" : "#89191C"]);
+            rows.push([c.code, c.students, c.status.includes("Low") ? "#FEB254" : "#0077A8"]);
           });
           data = window.google.visualization.arrayToDataTable(rows);
           chart = new window.google.visualization.BarChart(container);
           chart.draw(data, {
             ...baseOptions,
             chartArea: { left: 68, right: 14, top: 8, bottom: 22 },
-            hAxis: { minValue: 0, textStyle: { color: "#6A1517", fontSize: 10 }, gridlines: { color: "#F1E3C6" } },
-            vAxis: { textStyle: { color: "#6A1517", fontSize: 10 } }
+            hAxis: { minValue: 0, textStyle: { color: "#004763", fontSize: 10 }, gridlines: { color: "#E2EEF6" } },
+            vAxis: { textStyle: { color: "#004763", fontSize: 10 } }
           });
           this.chartReady = true;
           return;
