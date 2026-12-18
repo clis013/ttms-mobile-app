@@ -1,35 +1,11 @@
+import api from "../../services/api.js";
+
 /**
  * FILE PURPOSE: Shared Lecturer Weekly Schedule Inner Page (Options API).
  * - Shown when clicking any lecturer card in LecturerListPage.
- * - Displays the lecturer's info summary card and a Mon-Fri Google Calendar-style weekly grid.
+ * - Displays the lecturer's info summary card and a Mon-Fri weekly grid.
  */
-(function () {
-  const SCHEDULES_BY_LECTURER = {
-  L1012: [
-    { id: "g1", day: "mon", startHour: 10, durationHours: 2, code: "SECV3104", title: "SECV3104 Application Development", section: "Sec 01", venue: "N28 DK2", color: "#D7E8FF" },
-    { id: "g2", day: "tue", startHour: 14, durationHours: 2, code: "SECV3213", title: "SECV3213 Computer Graphics", section: "Sec 02", venue: "N28a BT1", color: "#F6D7FF" },
-    { id: "g3", day: "wed", startHour: 9, durationHours: 2, code: "SECV3104", title: "SECV3104 Application Development", section: "Sec 02", venue: "Hyflex Room", color: "#DFF5D8" },
-    { id: "g4", day: "thu", startHour: 11, durationHours: 2, code: "SECV3213", title: "SECV3213 Computer Graphics", section: "Sec 01", venue: "N28 BK3", color: "#FFE6C9" }
-  ],
-  L1024: [
-    { id: "a1", day: "mon", startHour: 8, durationHours: 2, code: "SECV3104", title: "SECV3104 Application Development", section: "Sec 03", venue: "N28 BK2", color: "#FFE6C9" },
-    { id: "a2", day: "wed", startHour: 14, durationHours: 2, code: "SECV3213", title: "SECV3213 Computer Graphics", section: "Sec 01", venue: "Graphics Studio 1", color: "#D7E8FF" },
-    { id: "a3", day: "fri", startHour: 10, durationHours: 2, code: "SECV4213", title: "SECV4213 Virtual Reality", section: "Sec 01", venue: "N28a BT2", color: "#DFF5D8" }
-  ],
-  L1038: [
-    { id: "s1", day: "tue", startHour: 8, durationHours: 2, code: "SECI1013", title: "SECI1013 Discrete Structure", section: "Sec 05", venue: "N28 BK3", color: "#D7E8FF" },
-    { id: "s2", day: "tue", startHour: 11, durationHours: 2, code: "SECI1013", title: "SECI1013 Discrete Structure", section: "Sec 02", venue: "N28 BK5", color: "#FFF3C4" },
-    { id: "s3", day: "thu", startHour: 15, durationHours: 2, code: "SECV2113", title: "SECV2113 HCI", section: "Sec 01", venue: "Hyflex Room", color: "#F6D7FF" }
-  ]
-};
-
-const DEFAULT_SCHEDULE = [
-  { id: "d1", day: "mon", startHour: 9, durationHours: 2, code: "SECJ1013", title: "SECJ1013 Programming Technique I", section: "Sec 01", venue: "N28a BT2", color: "#DFF5D8" },
-  { id: "d2", day: "wed", startHour: 11, durationHours: 2, code: "SECR1013", title: "SECR1013 Digital Logic", section: "Sec 02", venue: "N28 DK1", color: "#D7E8FF" },
-  { id: "d3", day: "thu", startHour: 14, durationHours: 2, code: "SECD2523", title: "SECD2523 Database", section: "Sec 01", venue: "N28 BK4", color: "#FFE6C9" }
-];
-
-  window.TTMS.pages.shared.LecturerDetailPage = {
+export default {
   name: "LecturerDetailPage",
   props: {
     routeParams: {
@@ -51,8 +27,7 @@ const DEFAULT_SCHEDULE = [
         { key: "thu", short: "Thu", dateNum: "10" },
         { key: "fri", short: "Fri", dateNum: "11" }
       ],
-      // TODO (TEAMMATE): Fallback schedules per lecturer ID — replaced via api.getLecturerSchedule(lecturerId)
-      scheduleEvents: DEFAULT_SCHEDULE
+      scheduleEvents: []
     };
   },
   watch: {
@@ -62,13 +37,8 @@ const DEFAULT_SCHEDULE = [
     this.loadLecturerSchedule();
   },
   methods: {
-    syncFallbackSchedule() {
-      const id = this.routeParams.lecturerId;
-      this.scheduleEvents = (id && SCHEDULES_BY_LECTURER[id]) ? SCHEDULES_BY_LECTURER[id] : DEFAULT_SCHEDULE;
-    },
-
     async loadLecturerSchedule() {
-      this.syncFallbackSchedule();
+      this.scheduleEvents = [];
       this.selectedEvent = null;
       const id = this.routeParams.lecturerId;
       if (!id) return;
@@ -76,9 +46,9 @@ const DEFAULT_SCHEDULE = [
       // WHAT TO CHANGE (SinQi): Implement `api.getLecturerSchedule(id)` in `api.js` using
       // `?entity=pensyarah_subjek&no_pekerja={id}` -> `?entity=jadual_subjek` + `mergeConsecutiveSlots()`.
       // (See working reference in `api.fetchLiveLecturerExample()` / `MoreDemoPage.js`.)
-      const remote = await window.TTMS.services.api.getLecturerSchedule(id);
-      if (remote && Array.isArray(remote.schedule)) {
-        this.scheduleEvents = remote.schedule;
+      const remote = await api.getTimetable("Lecturer", id);
+      if (Array.isArray(remote)) {
+        this.scheduleEvents = remote;
       }
     },
 
@@ -162,26 +132,24 @@ const DEFAULT_SCHEDULE = [
           </div>
         </div>
 
-        <div v-if="selectedEvent" class="adm-tt-detail-bar">
-          <div class="adm-tt-detail-info">
-            <p class="adm-tt-detail-title">
-              {{ selectedEvent.title }} ({{ selectedEvent.section }})
-            </p>
-            <p class="adm-tt-detail-sub">
-              {{ selectedEvent.venue }} • {{ selectedEvent.startHour }}:00 – {{ selectedEvent.startHour + selectedEvent.durationHours }}:00
-            </p>
+      <!-- Class Detail Modal -->
+      <div v-if="selectedEvent" class="notif-modal-backdrop" @click.self="selectedEvent = null">
+        <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
+          <div class="notif-modal-head">
+            <h2 class="notif-modal-title">{{ selectedEvent.code }}</h2>
+            <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedEvent = null">
+              &times;
+            </button>
           </div>
-          <button
-            type="button"
-            class="adm-tt-detail-close"
-            aria-label="Close course details"
-            @click="selectedEvent = null"
-          >
-            &times;
-          </button>
+          <div class="ven-list" style="gap: calc(6 * var(--u));">
+            <p class="ven-name">{{ selectedEvent.courseName || selectedEvent.title }}</p>
+            <p class="ven-location">Section: {{ selectedEvent.section }}</p>
+            <p class="ven-location">Lecturer: {{ routeParams.lecturerName || selectedEvent.lecturer || 'Faculty Lecturer' }}</p>
+            <p class="ven-location">Time: {{ selectedEvent.startHour }}:00 - {{ selectedEvent.startHour + selectedEvent.durationHours }}:00</p>
+            <p class="ven-location">Venue: {{ selectedEvent.venue }}</p>
+          </div>
         </div>
       </div>
     </section>
   `
   };
-})();

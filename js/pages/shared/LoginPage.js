@@ -1,9 +1,11 @@
+import auth from "../../services/auth.js";
+
 /**
  * FILE PURPOSE: Shared Login Page (Options API for Student, Lecturer, and Admin).
  * - Displays the UTM TTMS logo banner and sign-in form.
  * - Includes a Role (Demo) dropdown so you can preview any role without a backend yet.
  */
-window.TTMS.pages.shared.LoginPage = {
+export default {
   name: "LoginPage",
   emits: ["login-success"],
   data() {
@@ -43,7 +45,7 @@ window.TTMS.pages.shared.LoginPage = {
       try {
         // CURRENT: Calls `auth.login()` (supports offline Quick Fill Demo + real 2-step TTMS login).
         // WHAT TO CHANGE (Vera): Test real Matric/Staff ID & Admin logins and adjust error/role mapping in auth.js if needed.
-        const session = await window.TTMS.services.auth.login(
+        const session = await auth.login(
           this.username.trim(),
           this.password,
           this.selectedRole
@@ -66,23 +68,12 @@ window.TTMS.pages.shared.LoginPage = {
           alt="UTM Timetable System"
           class="login-logo-img"
         />
-        <p class="login-subtitle">Faculty of Computing • Timetable System</p>
       </div>
 
       <!-- Login Form Section -->
       <div class="login-body">
         <form class="login-card" @submit.prevent="submitLogin" novalidate>
           <h1 class="login-title">Sign In</h1>
-          <p class="login-desc">Use your UTM TTMS account to continue.</p>
-
-          <div class="login-field">
-            <label for="login-role" class="login-label">Role (Demo)</label>
-            <select id="login-role" v-model="selectedRole" class="login-input login-select">
-              <option v-for="role in roles" :key="role" :value="role">
-                {{ role }}
-              </option>
-            </select>
-          </div>
 
           <div class="login-field">
             <label for="login-username" class="login-label">Matric / Staff ID</label>

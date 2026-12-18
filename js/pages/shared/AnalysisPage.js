@@ -1,3 +1,5 @@
+import api from "../../services/api.js";
+
 /**
  * AnalysisPage.js — FRONTEND VIEW (Options API: Timetable, Workload & Clash Analysis)
  * -----------------------------------------------------------------------------
@@ -8,18 +10,76 @@
  * Uses Google Charts API (`corechart`) with an automatic CSS bar/donut fallback
  * when offline. Calls `api.getWorkloadAnalysis(currentRole)` for live TTMS data.
  */
-window.TTMS.pages.shared.AnalysisPage = {
+export default {
   name: "AnalysisPage",
   props: {
     currentRole: {
       type: String,
       default: "Student"
+    },
+    routeParams: {
+      type: Object,
+      default: () => ({})
     }
   },
   data() {
     return {
       activeTab: "timetable",
       chartReady: false,
+      expandedClashId: null,
+      adminClashType: "student",
+      adminClashMenuOpen: false,
+      adminClashOptions: [
+        { value: "student", label: "Student & Time" },
+        { value: "lecturer", label: "Lecturer & Time" },
+        { value: "venue", label: "Space & Time" }
+      ],
+      // US015: Selected day for personal daily breakdown
+      selectedAnalysisDay: "Mon",
+      // US018: Admin Student Density day filter & tapped time slot
+      adminDensityDay: "ALL",
+      selectedDensityHour: null,
+      // US017: Admin Course Enrollment sort & expanded course
+      adminCourseSort: "desc",
+      expandedCourseCode: null,
+      // US016: Admin Faculty-wide Lecturer Workload search, sort & expanded lecturer
+      adminLecturerSearch: "",
+      adminLecturerSort: "highest",
+      expandedLecturerId: null,
+      adminLecturerWorkload: [
+        {
+          id: "L01",
+          name: "Dr. Norazira Binti Ahmad",
+          weeklyHours: 16,
+          sectionsCount: 5,
+          consecutiveHours: 4,
+          courses: ["SECV3104 (Sec 01, 02)", "SECV2113 (Sec 03)", "SECI1013 (Sec 01, 04)"]
+        },
+        {
+          id: "L02",
+          name: "Dr. Mohd Farhan",
+          weeklyHours: 14,
+          sectionsCount: 4,
+          consecutiveHours: 3,
+          courses: ["SECJ1043 (Sec 01, 02)", "SECJ3203 (Sec 01, 02)"]
+        },
+        {
+          id: "L03",
+          name: "Dr. Siti Aminah",
+          weeklyHours: 10,
+          sectionsCount: 3,
+          consecutiveHours: 2,
+          courses: ["SECP2523 (Sec 01, 02)", "SECD2523 (Sec 01)"]
+        },
+        {
+          id: "L04",
+          name: "Dr. Daniel Tan",
+          weeklyHours: 0,
+          sectionsCount: 0,
+          consecutiveHours: 0,
+          courses: []
+        }
+      ],
 
       // CURRENT: Complete role tabs + Google Charts + CSS fallback UI with sample analytics & clash data.
       // WHAT TO CHANGE:
@@ -45,10 +105,24 @@ window.TTMS.pages.shared.AnalysisPage = {
             id: "sc-1",
             type: "TIME",
             level: "urgent",
-            courses: "SECI1013 Sec 02 & SECR1013 Sec 01",
-            slot: "Mon 10:00 - 12:00",
+            courses: "SCSE1224-1 & SCSE2133-1",
+            slot: "Thu 10:00 AM - 1:00 PM",
             venue: "N28 BK3 / N28 DK1",
-            solution: "Switch SECR1013 to Sec 03 (Wed 10:00)"
+            solution: "Switch SCSE1224-1 to SCSE1224-2",
+            currentSections: [
+              { code: "SCSE1224-1", status: "clash" },
+              { code: "SCSE2103-1", status: "normal" },
+              { code: "SCSE2123-4", status: "normal" },
+              { code: "SCSE2133-1", status: "clash" },
+              { code: "SCSR2043-5", status: "normal" }
+            ],
+            proposedSections: [
+              { code: "SCSE1224-2", status: "changed" },
+              { code: "SCSE2103-1", status: "normal" },
+              { code: "SCSE2123-4", status: "normal" },
+              { code: "SCSE2133-1", status: "normal" },
+              { code: "SCSR2043-5", status: "normal" }
+            ]
           }
         ]
       },
@@ -76,19 +150,39 @@ window.TTMS.pages.shared.AnalysisPage = {
             id: "lc-1",
             type: "TIME",
             level: "urgent",
-            courses: "SECV3104 Sec 01 & SECV2113 Sec 03",
-            slot: "Tue 14:00 - 16:00",
+            courses: "SECV3104-1 & SECV2113-3",
+            slot: "Tue 2:00 PM - 4:00 PM",
             venue: "N28 DK2 / Hyflex Room",
-            solution: "Move SECV2113 Sec 03 to Thu 14:00"
+            solution: "Move SECV2113-3 to Thu 2:00 PM - 4:00 PM",
+            currentSections: [
+              { code: "SECV3104-1", status: "clash" },
+              { code: "SECI1013-1", status: "normal" },
+              { code: "SECV3213-1", status: "normal" },
+              { code: "SECV2113-3", status: "clash" }
+            ],
+            proposedSections: [
+              { code: "SECV3104-1", status: "normal" },
+              { code: "SECI1013-1", status: "normal" },
+              { code: "SECV3213-1", status: "normal" },
+              { code: "SECV2113-3 (Thu 2PM)", status: "changed" }
+            ]
           },
           {
             id: "lc-2",
             type: "VENUE",
             level: "warn",
-            courses: "SECV3213 Sec 02 & SECD2523 Sec 01",
-            slot: "Wed 10:00 - 12:00",
+            courses: "SECV3213-2 & SECD2523-1",
+            slot: "Wed 10:00 AM - 12:00 PM",
             venue: "N28a BT1",
-            solution: "Reassign to N28a BT2 (Available)"
+            solution: "Reassign SECD2523-1 to N28a BT2 (Available)",
+            currentSections: [
+              { code: "SECV3213-2 (N28a BT1)", status: "clash" },
+              { code: "SECD2523-1 (N28a BT1)", status: "clash" }
+            ],
+            proposedSections: [
+              { code: "SECV3213-2 (N28a BT1)", status: "normal" },
+              { code: "SECD2523-1 (N28a BT2)", status: "changed" }
+            ]
           }
         ]
       },
@@ -169,6 +263,7 @@ window.TTMS.pages.shared.AnalysisPage = {
         return [
           { id: "student", label: "Student" },
           { id: "course", label: "Course" },
+          { id: "lecturer", label: "Lecturer" },
           { id: "clash", label: "Clash" }
         ];
       }
@@ -180,8 +275,132 @@ window.TTMS.pages.shared.AnalysisPage = {
 
     activeClashes() {
       if (this.currentRole === "Lecturer") return this.lecturerData.clashes;
-      if (this.currentRole === "Admin") return this.adminData.clashes;
+      if (this.currentRole === "Admin") {
+        if (this.adminClashType === "lecturer") return this.adminLecturerClashes;
+        if (this.adminClashType === "venue") return this.adminVenueClashes;
+        return this.adminStudentClashes;
+      }
       return this.studentData.clashes;
+    },
+
+    adminClashLabel() {
+      const match = this.adminClashOptions.find((o) => o.value === this.adminClashType);
+      return match ? match.label : "Student & Time";
+    },
+
+    filteredAdminLecturers() {
+      const q = this.adminLecturerSearch.trim().toLowerCase();
+      let list = this.adminLecturerWorkload.filter((lec) =>
+        !q || lec.name.toLowerCase().includes(q)
+      );
+      list = [...list];
+      if (this.adminLecturerSort === "highest") {
+        list.sort((a, b) => b.weeklyHours - a.weeklyHours);
+      } else if (this.adminLecturerSort === "lowest") {
+        list.sort((a, b) => a.weeklyHours - b.weeklyHours);
+      } else if (this.adminLecturerSort === "consecutive") {
+        list.sort((a, b) => b.consecutiveHours - a.consecutiveHours);
+      }
+      return list;
+    },
+
+    sortedAdminCourses() {
+      const list = [...(this.adminData.courses || [])];
+      list.sort((a, b) =>
+        this.adminCourseSort === "asc" ? a.students - b.students : b.students - a.students
+      );
+      return list;
+    },
+
+    adminStudentClashes() {
+      return [
+        {
+          id: "ac-s1",
+          type: "STUDENT",
+          level: "urgent",
+          courses: "ABDULRHMAN ALI RAMADAN (1 SCSEH)",
+          slot: "SCSE1224-1 : SCSE2133-1 (Thu 10am-1pm)",
+          venue: "FSKSM, 5 Courses",
+          solution: "1 solution available",
+          currentSections: [
+            { code: "SCSE1224-1", status: "clash" },
+            { code: "SCSE2103-1", status: "normal" },
+            { code: "SCSE2123-4", status: "normal" },
+            { code: "SCSE2133-1", status: "clash" },
+            { code: "SCSR2043-5", status: "clash" }
+          ],
+          proposedSections: [
+            { code: "SCSE1224-2", status: "changed" },
+            { code: "SCSE2103-1", status: "normal" },
+            { code: "SCSE2123-4", status: "normal" },
+            { code: "SCSE2133-1", status: "normal" },
+            { code: "SCSR2043-5", status: "normal" }
+          ]
+        },
+        {
+          id: "ac-s2",
+          type: "STUDENT",
+          level: "warn",
+          courses: "AHMED ALI ABDALLA MUSA (3 SECJH)",
+          slot: "ULRS1032-4 : SECJ3203-1 (Mon 11am-1pm)",
+          venue: "FSKSM, 6 Courses",
+          solution: "1 solution available",
+          currentSections: [
+            { code: "ULRS1032-4", status: "clash" },
+            { code: "SECJ3203-1", status: "clash" },
+            { code: "SECJ3104-2", status: "normal" }
+          ],
+          proposedSections: [
+            { code: "ULRS1032-5", status: "changed" },
+            { code: "SECJ3203-1", status: "normal" },
+            { code: "SECJ3104-2", status: "normal" }
+          ]
+        }
+      ];
+    },
+
+    adminLecturerClashes() {
+      return [
+        {
+          id: "ac-l1",
+          type: "LECTURER",
+          level: "urgent",
+          courses: "DR. NORAZIRA BINTI AHMAD",
+          slot: "SECV3104-1 : SECV2113-3 (Tue 2pm-4pm)",
+          venue: "FSKSM, 4 Courses",
+          solution: "Move SECV2113-3 to Thu 2pm-4pm",
+          currentSections: [
+            { code: "SECV3104-1", status: "clash" },
+            { code: "SECV2113-3", status: "clash" }
+          ],
+          proposedSections: [
+            { code: "SECV3104-1", status: "normal" },
+            { code: "SECV2113-3 (Thu 2PM)", status: "changed" }
+          ]
+        }
+      ];
+    },
+
+    adminVenueClashes() {
+      return [
+        {
+          id: "ac-v1",
+          type: "SPACE",
+          level: "warn",
+          courses: "N28a BT1 (First floor, N28a)",
+          slot: "SECV3213-2 : SECD2523-1 (Wed 10am-12pm)",
+          venue: "FSKSM, Lab",
+          solution: "Reassign SECD2523-1 to N28a BT2",
+          currentSections: [
+            { code: "SECV3213-2 (N28a BT1)", status: "clash" },
+            { code: "SECD2523-1 (N28a BT1)", status: "clash" }
+          ],
+          proposedSections: [
+            { code: "SECV3213-2 (N28a BT1)", status: "normal" },
+            { code: "SECD2523-1 (N28a BT2)", status: "changed" }
+          ]
+        }
+      ];
     },
 
     fallbackBars() {
@@ -254,6 +473,25 @@ window.TTMS.pages.shared.AnalysisPage = {
       this.$nextTick(() => this.drawActiveChart());
     }
   },
+  watch: {
+    routeParams: {
+      immediate: true,
+      handler(params) {
+        if (params && params.tab === "clash") {
+          this.activeTab = "clash";
+        }
+      }
+    },
+    adminDensityDay() {
+      this.$nextTick(() => this.drawActiveChart());
+    },
+    activeTab() {
+      this.$nextTick(() => this.drawActiveChart());
+    },
+    currentRole() {
+      this.$nextTick(() => this.drawActiveChart());
+    }
+  },
   mounted() {
     this.activeTab = this.tabs[0].id;
     this.loadAnalysisData();
@@ -267,12 +505,21 @@ window.TTMS.pages.shared.AnalysisPage = {
     }
   },
   methods: {
+    toggleClash(id) {
+      this.expandedClashId = this.expandedClashId === id ? null : id;
+    },
+
+    selectAdminClashType(val) {
+      this.adminClashType = val;
+      this.adminClashMenuOpen = false;
+      this.expandedClashId = null;
+    },
     selectTab(tabId) {
       this.activeTab = tabId;
     },
 
     async loadAnalysisData() {
-      const remote = await window.TTMS.services.api.getWorkloadAnalysis(this.currentRole);
+      const remote = await api.getWorkloadAnalysis(this.currentRole);
       if (!remote) return;
       if (this.currentRole === "Lecturer") {
         this.lecturerData = { ...this.lecturerData, ...remote };
@@ -425,7 +672,7 @@ window.TTMS.pages.shared.AnalysisPage = {
           <div class="ana-rows">
             <div v-for="d in studentData.dailyHours" :key="d.day" class="ana-row">
               <span class="ana-row-title">{{ d.day }}</span>
-              <span class="ana-row-meta">{{ d.hours }} hrs • {{ d.gap }}h gap</span>
+              <span class="ana-row-meta">{{ d.hours }} hrs {{ d.gap }}h gap</span>
             </div>
           </div>
         </template>
@@ -465,7 +712,7 @@ window.TTMS.pages.shared.AnalysisPage = {
                 <span class="ana-dot" :style="{ backgroundColor: c.color }"></span>
                 <span class="ana-row-title">{{ c.code }} {{ c.name }}</span>
               </div>
-              <span class="ana-row-meta">{{ c.sections }} sec • {{ c.hours }}h</span>
+              <span class="ana-row-meta">{{ c.sections }} sec {{ c.hours }}h</span>
             </div>
           </div>
         </template>
@@ -506,97 +753,161 @@ window.TTMS.pages.shared.AnalysisPage = {
           <div class="ana-rows">
             <div v-for="d in lecturerData.dailyHours" :key="d.day" class="ana-row">
               <span class="ana-row-title">{{ d.day }}</span>
-              <span class="ana-row-meta">{{ d.hours }} hrs • {{ d.gap }}h gap</span>
+              <span class="ana-row-meta">{{ d.hours }} hrs {{ d.gap }}h gap</span>
             </div>
           </div>
         </template>
 
-        <!-- ==================== ADMIN: STUDENT DENSITY ==================== -->
+        <!-- ==================== ADMIN: STUDENT DENSITY (US018) ==================== -->
         <template v-else-if="currentRole === 'Admin' && activeTab === 'student'">
-          <div class="ana-metrics ana-metrics-three">
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.peakHour }}</span>
-              <span class="ana-metric-label">Peak Hour</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.peakStudents }}</span>
-              <span class="ana-metric-label">Peak Students</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.offPeakHour }}</span>
-              <span class="ana-metric-label">Off-Peak</span>
-            </div>
+          <div class="ana-clash-header">
+            <h2 class="ana-section-title">Student Density</h2>
+            <select v-model="adminDensityDay" class="login-input login-select" style="width: auto; height: calc(34 * var(--u)); font-size: calc(12 * var(--u));" aria-label="Filter density by day">
+              <option value="ALL">All Week</option>
+              <option value="Mon">Monday</option>
+              <option value="Tue">Tuesday</option>
+              <option value="Wed">Wednesday</option>
+              <option value="Thu">Thursday</option>
+              <option value="Fri">Friday</option>
+              <option value="Sat">Saturday</option>
+              <option value="Sun">Sunday</option>
+            </select>
           </div>
 
-          <div class="ana-chart-panel">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-            <div class="ana-chart-wrap">
-              <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
-              <div v-if="!chartReady" class="ana-bars">
-                <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                  <span class="ana-bar-val">{{ bar.value }}</span>
-                  <div class="ana-bar-track">
-                    <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+          <div v-if="adminDensityDay === 'Sat' || adminDensityDay === 'Sun'" class="ana-empty-box">
+            No classes scheduled for the selected day. (0 active students)
+          </div>
+
+          <template v-else>
+            <div class="ana-metrics ana-metrics-three">
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">{{ adminData.peakHour }}</span>
+                <span class="ana-metric-label">Peak Hour</span>
+              </div>
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">{{ adminData.peakStudents }}</span>
+                <span class="ana-metric-label">Peak Students</span>
+              </div>
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">{{ adminData.offPeakHour }}</span>
+                <span class="ana-metric-label">Off-Peak</span>
+              </div>
+            </div>
+
+            <div class="ana-chart-panel">
+              <h2 class="ana-section-title">{{ chartTitle }}</h2>
+              <div class="ana-chart-wrap">
+                <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
+                <div v-if="!chartReady" class="ana-bars">
+                  <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
+                    <span class="ana-bar-val">{{ bar.value }}</span>
+                    <div class="ana-bar-track">
+                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+                    </div>
+                    <span class="ana-bar-label">{{ bar.label }}</span>
                   </div>
-                  <span class="ana-bar-label">{{ bar.label }}</span>
                 </div>
               </div>
             </div>
+
+            <div class="ana-rows">
+              <div
+                v-for="h in adminData.densityByHour"
+                :key="h.label"
+                class="ana-row ana-clash-clickable"
+                style="flex-direction: column; align-items: stretch; gap: calc(6 * var(--u));"
+                @click="selectedDensityHour = (selectedDensityHour === h.label ? null : h.label)"
+              >
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="ana-row-title">{{ h.label }} Time Slot</span>
+                  <span class="ana-row-meta">{{ h.students }} students</span>
+                </div>
+                <p v-if="selectedDensityHour === h.label" class="ana-clash-meta" style="margin: 0;">
+                  Active Classes: SECI1013 (140), SECJ1043 (180), SECR1013 (120)
+                </p>
+              </div>
+            </div>
+          </template>
+        </template>
+
+        <!-- ==================== ADMIN: COURSE POPULARITY (US017) ==================== -->
+        <template v-else-if="currentRole === 'Admin' && activeTab === 'course'">
+          <div class="ana-clash-header">
+            <h2 class="ana-section-title">Course Enrollment</h2>
+            <button
+              type="button"
+              class="lec-filter-pill"
+              @click="adminCourseSort = (adminCourseSort === 'desc' ? 'asc' : 'desc')"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width: calc(14 * var(--u)); height: calc(14 * var(--u));" aria-hidden="true">
+                <path v-if="adminCourseSort === 'desc'" d="M12 5v14M5 12l7 7 7-7" />
+                <path v-else d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+              <span>{{ adminCourseSort === 'desc' ? 'Highest First' : 'Lowest First' }}</span>
+            </button>
           </div>
 
           <div class="ana-rows">
-            <div v-for="d in adminData.densityByDay" :key="d.day" class="ana-row">
-              <span class="ana-row-title">{{ d.day }} • Peak {{ d.peakSlot }}</span>
-              <span class="ana-row-meta">{{ d.students }} students</span>
+            <div
+              v-for="c in sortedAdminCourses"
+              :key="c.code"
+              class="ana-row ana-clash-clickable"
+              style="flex-direction: column; align-items: stretch; gap: calc(6 * var(--u));"
+              @click="expandedCourseCode = (expandedCourseCode === c.code ? null : c.code)"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="ana-row-title">{{ c.code }} {{ c.name }}</span>
+                <span class="ana-row-meta">{{ c.students }} students ({{ c.sections }} sec)</span>
+              </div>
+              <div v-if="expandedCourseCode === c.code" class="ana-clash-meta">
+                Sec 01: {{ Math.ceil(c.students / c.sections) }}/{{ Math.ceil(c.students / c.sections) + 5 }},
+                Sec 02: {{ Math.floor(c.students / c.sections) }}/{{ Math.floor(c.students / c.sections) + 5 }}
+              </div>
             </div>
           </div>
         </template>
 
-        <!-- ==================== ADMIN: COURSE POPULARITY ==================== -->
-        <template v-else-if="currentRole === 'Admin' && activeTab === 'course'">
-          <div class="ana-metrics ana-metrics-three">
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.totalCourses }}</span>
-              <span class="ana-metric-label">Courses</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.highDemandCount }}</span>
-              <span class="ana-metric-label">High Demand</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ adminData.lowEnrollCount }}</span>
-              <span class="ana-metric-label">Low (&lt;15)</span>
-            </div>
+        <!-- ==================== ADMIN: LECTURER WORKLOAD (US016) ==================== -->
+        <template v-else-if="currentRole === 'Admin' && activeTab === 'lecturer'">
+          <div class="lec-search-wrap" style="margin-bottom: calc(10 * var(--u));">
+            <input
+              v-model="adminLecturerSearch"
+              type="search"
+              class="lec-search-input"
+              placeholder="Search lecturer name ..."
+              aria-label="Search lecturer workload"
+            />
           </div>
 
-          <div class="ana-chart-panel">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-            <div class="ana-chart-wrap">
-              <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
-              <div v-if="!chartReady" class="ana-bars">
-                <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                  <span class="ana-bar-val">{{ bar.value }}</span>
-                  <div class="ana-bar-track">
-                    <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                  </div>
-                  <span class="ana-bar-label">{{ bar.label }}</span>
-                </div>
-              </div>
-            </div>
+          <div class="ana-clash-header">
+            <h2 class="ana-section-title">Lecturer Workload</h2>
+            <select v-model="adminLecturerSort" class="login-input login-select" style="width: auto; height: calc(34 * var(--u)); font-size: calc(11.5 * var(--u));" aria-label="Sort lecturer workload">
+              <option value="highest">Highest Teaching Hours</option>
+              <option value="lowest">Lowest Teaching Hours</option>
+              <option value="consecutive">Most Consecutive Hours</option>
+            </select>
           </div>
 
           <div class="ana-rows">
-            <div v-for="c in adminData.courses" :key="c.code" class="ana-row">
-              <div class="ana-row-stack">
-                <span class="ana-row-title">{{ c.code }} {{ c.name }}</span>
-                <span class="ana-row-meta">{{ c.students }} students • {{ c.sections }} sec</span>
+            <div
+              v-for="lec in filteredAdminLecturers"
+              :key="lec.id"
+              class="ana-row ana-clash-clickable"
+              style="flex-direction: column; align-items: stretch; gap: calc(6 * var(--u));"
+              @click="expandedLecturerId = (expandedLecturerId === lec.id ? null : lec.id)"
+            >
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="ana-row-title">{{ lec.name }}</span>
+                <span class="ven-status-tag" :class="lec.weeklyHours === 0 ? 'tag-used' : 'tag-available'">
+                  {{ lec.weeklyHours }} hrs/wk
+                </span>
               </div>
-              <span
-                class="ven-status-tag"
-                :class="c.status.includes('Low') ? 'tag-used' : 'tag-available'"
-              >
-                {{ c.status }}
+              <span class="ana-row-meta">
+                {{ lec.sectionsCount }} sections, {{ lec.consecutiveHours }}h max consecutive
               </span>
+              <div v-if="expandedLecturerId === lec.id" class="ana-clash-meta">
+                {{ lec.courses.length ? 'Assigned: ' + lec.courses.join(' | ') : 'Unassigned (0 teaching hours this semester)' }}
+              </div>
             </div>
           </div>
         </template>
@@ -604,21 +915,99 @@ window.TTMS.pages.shared.AnalysisPage = {
         <!-- ==================== CLASH DETECTION (ALL ROLES) ==================== -->
         <template v-else-if="activeTab === 'clash'">
           <div class="ana-clash-header">
-            <h2 class="ana-section-title">Detected Clashes</h2>
-            <span class="ven-status-tag" :class="activeClashes.length ? 'tag-used' : 'tag-available'">
+            <h2 class="ana-section-title">
+              {{ currentRole === 'Lecturer' ? 'Teaching Clashes' : 'Detected Clashes' }}
+            </h2>
+
+            <!-- Admin Clash Type Dropdown (Student & Time / Lecturer & Time / Space & Time) -->
+            <div v-if="currentRole === 'Admin'" class="tt-view-dropdown">
+              <button
+                type="button"
+                class="tt-view-pill"
+                aria-haspopup="listbox"
+                :aria-expanded="adminClashMenuOpen"
+                @click="adminClashMenuOpen = !adminClashMenuOpen"
+              >
+                <span>{{ adminClashLabel }}</span>
+                <svg :class="{ open: adminClashMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+                  <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+
+              <div v-if="adminClashMenuOpen" class="tt-view-menu" role="listbox" aria-label="Clash Category">
+                <button
+                  v-for="opt in adminClashOptions"
+                  :key="opt.value"
+                  type="button"
+                  role="option"
+                  class="tt-view-option"
+                  :class="{ active: adminClashType === opt.value }"
+                  :aria-selected="adminClashType === opt.value"
+                  @click="selectAdminClashType(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <span v-else class="ven-status-tag" :class="activeClashes.length ? 'tag-used' : 'tag-available'">
               {{ activeClashes.length }} {{ activeClashes.length === 1 ? 'Clash' : 'Clashes' }}
             </span>
           </div>
 
           <div v-if="activeClashes.length" class="ana-clash-list">
-            <article v-for="item in activeClashes" :key="item.id" class="ana-clash-card">
-              <div class="ana-clash-badge" :class="item.level === 'urgent' ? 'alert-urgent' : 'alert-warn'">
-                <span>{{ item.type }}</span>
+            <article
+              v-for="item in activeClashes"
+              :key="item.id"
+              class="ana-clash-card ana-clash-clickable"
+              :class="{ expanded: expandedClashId === item.id }"
+              @click="toggleClash(item.id)"
+            >
+              <div class="ana-clash-row">
+                <div class="ana-clash-badge" :class="item.level === 'urgent' ? 'alert-urgent' : 'alert-warn'">
+                  <span>{{ item.type }}</span>
+                </div>
+                <div class="ana-clash-body">
+                  <h3 class="ana-clash-title">{{ item.courses }}</h3>
+                  <p class="ana-clash-meta">{{ item.slot }} | {{ item.venue }}</p>
+                  <p class="ana-clash-solution">{{ item.solution }}</p>
+                </div>
+                <svg class="ana-clash-chevron" :class="{ open: expandedClashId === item.id }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+                  <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </div>
-              <div class="ana-clash-body">
-                <h3 class="ana-clash-title">{{ item.courses }}</h3>
-                <p class="ana-clash-meta">{{ item.slot }} • {{ item.venue }}</p>
-                <p class="ana-clash-solution">{{ item.solution }}</p>
+
+              <!-- Expandable Solution Dropdown -->
+              <div v-if="expandedClashId === item.id" class="ana-clash-detail" @click.stop>
+                <div class="ana-clash-detail-block">
+                  <p class="ana-clash-detail-label">
+                    {{ currentRole === 'Lecturer' ? 'Current assigned sections:' : 'Current course-section registration:' }}
+                  </p>
+                  <div class="ana-clash-chips">
+                    <span
+                      v-for="(sec, idx) in item.currentSections"
+                      :key="'cur-' + idx"
+                      class="ana-sec-chip"
+                      :class="sec.status === 'clash' ? 'chip-clash' : 'chip-normal'"
+                    >
+                      {{ sec.code }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="ana-clash-detail-block">
+                  <p class="ana-clash-detail-label">Proposed course-section change list:</p>
+                  <div class="ana-clash-chips">
+                    <span
+                      v-for="(sec, idx) in item.proposedSections"
+                      :key="'prop-' + idx"
+                      class="ana-sec-chip"
+                      :class="sec.status === 'changed' ? 'chip-changed' : 'chip-normal'"
+                    >
+                      {{ sec.code }}
+                    </span>
+                  </div>
+                </div>
               </div>
             </article>
           </div>

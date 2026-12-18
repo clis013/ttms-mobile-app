@@ -11,11 +11,14 @@
  *   - Test with real Student, Lecturer, and Admin UTM TTMS credentials and verify how
  *     TTMS `user.description` labels Admin/Academic Advisor accounts in Step 1.
  */
-window.TTMS.services.auth = {
+import storage from "./storage.js";
+import api from "./api.js";
+
+const auth = {
   SESSION_KEY: "ttms_session",
 
   getSession() {
-    return window.TTMS.services.storage.get(this.SESSION_KEY, {
+    return storage.get(this.SESSION_KEY, {
       authenticated: false,
       role: "Student",
       username: "",
@@ -27,7 +30,7 @@ window.TTMS.services.auth = {
   },
 
   setSession(session) {
-    window.TTMS.services.storage.set(this.SESSION_KEY, {
+    storage.set(this.SESSION_KEY, {
       authenticated: Boolean(session.authenticated),
       role: session.role || "Student",
       username: session.username || "",
@@ -43,19 +46,51 @@ window.TTMS.services.auth = {
    * while still supporting Quick Fill Demo credentials for offline UI preview.
    */
   async login(username, password, demoRole = "Student") {
-    const api = window.TTMS.services.api;
+    const cleanUser = String(username || "").trim();
+
+    // Hardcoded Admin account (US001) -> uses service account 12085 to obtain real TTMS adminSessionId
+    if (cleanUser === "ADMIN123" && password === "1234") {
+      const rootUrl = (api && (api.baseUrl || api.liveDemoUrl)) || "";
+      let sessionId = "ADMIN-LOCAL-SESSION";
+      let adminSessionId = "";
+      if (rootUrl) {
+        try {
+          const adminRows = await api.getJson(
+            "",
+            { entity: "authentication", login: "12085", password: "S808323" },
+            rootUrl
+          );
+          const adminUser = Array.isArray(adminRows) ? adminRows[0] : adminRows;
+          if (adminUser && adminUser.session_id) {
+            sessionId = String(adminUser.session_id);
+            adminSessionId = await api.getAdminSession(sessionId);
+          }
+        } catch (err) {
+          console.warn("[TTMS Auth] Admin service-account elevation failed:", err);
+        }
+      }
+      return {
+        authenticated: true,
+        role: "Admin",
+        username: "ADMIN123",
+        fullName: "System Administrator",
+        staffNo: "",
+        sessionId,
+        adminSessionId
+      };
+    }
+
     const isDemoFill =
       password === "demo1234" &&
-      ["A23CS0001", "L1024", "ADM01"].includes(String(username).trim());
+      ["A23CS0001", "L1024", "ADM01"].includes(cleanUser);
 
     if (isDemoFill) {
-      console.log("[TTMS Auth] Using offline Quick Fill Demo credentials for role:", demoRole);
       return {
         authenticated: true,
         role: demoRole,
-        username,
+        username: cleanUser,
         fullName: "",
-        staffNo: demoRole === "Lecturer" ? username : "",
+        staffNo: demoRole === "Lecturer" ? cleanUser : "",
         sessionId: "",
         adminSessionId: ""
       };
@@ -63,21 +98,24 @@ window.TTMS.services.auth = {
 
     const rootUrl = (api && (api.baseUrl || api.liveDemoUrl)) || "";
     if (!rootUrl) {
-      throw new Error("TTMS API URL is not configured in api.js.");
+      throw new Error("Login service unavailable, please try again later.");
     }
 
     // STEP 1: Normal TTMS Login (?entity=authentication)
-    console.log("[TTMS Auth] Step 1 Login for:", username);
-    const rows = await api.getJson(
-      "",
-      { entity: "authentication", login: username, password },
-      rootUrl
-    );
+    let rows;
+    try {
+      rows = await api.getJson(
+        "",
+        { entity: "authentication", login: cleanUser, password },
+        rootUrl
+      );
+    } catch (err) {
+      throw new Error("Login service unavailable, please try again later.");
+    }
     const user = Array.isArray(rows) ? rows[0] : rows;
-    console.log("[TTMS Auth] Step 1 user object:", user);
 
     if (!user || !user.session_id) {
-      throw new Error("Invalid TTMS Matric/Staff ID or password.");
+      throw new Error("Invalid username or password. Please try again.");
     }
 
     // Determine role from TTMS `description` (falls back to selectedRole if Admin/custom)
@@ -113,9 +151,9 @@ window.TTMS.services.auth = {
   },
 
   clearSession() {
-    window.TTMS.services.storage.remove(this.SESSION_KEY);
-    if (window.TTMS.services.api && window.TTMS.services.api.clearCache) {
-      window.TTMS.services.api.clearCache();
-    }
+    storage.remove(this.SESSION_KEY);
+    api.clearCache();
   }
 };
+
+export default auth;

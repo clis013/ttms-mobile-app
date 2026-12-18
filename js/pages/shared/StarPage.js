@@ -5,7 +5,7 @@
  * WHAT TO CHANGE: Read starred/saved items from `window.TTMS.services.storage`
  *                 (or clash/announcement alerts if used for notifications) and render cards.
  */
-window.TTMS.pages.shared.StarPage = {
+export default {
   name: "StarPage",
   // TEMPLATE — HTML OUTPUT: Placeholder heading and message
   template: `

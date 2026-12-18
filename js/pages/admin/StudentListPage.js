@@ -1,3 +1,5 @@
+import api from "../../services/api.js";
+
 /**
  * StudentListPage.js — FRONTEND VIEW (Options API: Admin-Only Student Directory)
  * -----------------------------------------------------------------------------
@@ -5,7 +7,7 @@
  * programme, year, or email, filter by Curriculum and Year, and tap a student
  * card to expand an inline preview (or load their timetable).
  */
-window.TTMS.pages.admin.StudentListPage = {
+export default {
   name: "StudentListPage",
   data() {
     return {
@@ -16,6 +18,19 @@ window.TTMS.pages.admin.StudentListPage = {
       curriculumMenuOpen: false,
       yearMenuOpen: false,
       selectedStudent: null,
+      selectedStudentEvent: null,
+      hours: [
+        "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
+        "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
+      ],
+      weekDays: [
+        { key: "mon", short: "Mon", dateNum: "07" },
+        { key: "tue", short: "Tue", dateNum: "08" },
+        { key: "wed", short: "Wed", dateNum: "09" },
+        { key: "thu", short: "Thu", dateNum: "10" },
+        { key: "fri", short: "Fri", dateNum: "11" }
+      ],
+      sampleTimetable: [],
 
       // TODO (TEAMMATE): Fallback curriculum filter options — can reuse api.getCurriculums()
       curriculumOptions: [
@@ -35,81 +50,9 @@ window.TTMS.pages.admin.StudentListPage = {
         { value: "Year 4", label: "Year 4" }
       ],
 
-      // TODO (TEAMMATE): Fallback student list — replaced via api.getStudents() (shared cache)
-      students: [
-        {
-          id: "A23CS0001",
-          name: "Vera Sam",
-          curriculum: "SECVH",
-          year: "Year 1",
-          semester: "Sem 1",
-          advisor: "Dr. Ahmad Razali",
-          email: "vera.sam@graduate.utm.my",
-          bgTint: "#EDE1CF",
-          shirtColor: "#6A1517",
-          hairColor: "#4A2E20"
-        },
-        {
-          id: "A22CS0118",
-          name: "Muhammad Arif",
-          curriculum: "SECVH",
-          year: "Year 2",
-          semester: "Sem 3",
-          advisor: "Dr. Siti Aminah",
-          email: "m.arif@graduate.utm.my",
-          bgTint: "#E5E8EB",
-          shirtColor: "#3E62A7",
-          hairColor: "#231F20"
-        },
-        {
-          id: "A21CS0204",
-          name: "Lim Mei Ling",
-          curriculum: "SECJH",
-          year: "Year 3",
-          semester: "Sem 5",
-          advisor: "Dr. Mohd Farhan",
-          email: "meiling@graduate.utm.my",
-          bgTint: "#ECE2DF",
-          shirtColor: "#89191C",
-          hairColor: "#2B2220"
-        },
-        {
-          id: "A23CS0089",
-          name: "Nurul Izzah",
-          curriculum: "SECRH",
-          year: "Year 1",
-          semester: "Sem 1",
-          advisor: "Dr. Nurul Huda",
-          email: "nurul.izzah@graduate.utm.my",
-          bgTint: "#EAE0D3",
-          shirtColor: "#5C4338",
-          hairColor: "#3D2B24"
-        },
-        {
-          id: "A20CS0312",
-          name: "Jason Lee",
-          curriculum: "SECPH",
-          year: "Year 4",
-          semester: "Sem 7",
-          advisor: "Dr. Daniel Tan",
-          email: "jason.lee@graduate.utm.my",
-          bgTint: "#E3E7DF",
-          shirtColor: "#4C5E44",
-          hairColor: "#1F1D1C"
-        },
-        {
-          id: "A22CS0145",
-          name: "Kavitha Devi",
-          curriculum: "SECBH",
-          year: "Year 2",
-          semester: "Sem 3",
-          advisor: "Dr. Aisyah Rahman",
-          email: "kavitha@graduate.utm.my",
-          bgTint: "#E8E3EF",
-          shirtColor: "#4A5A6A",
-          hairColor: "#241E1E"
-        }
-      ]
+      // Start empty so hardcoded sample students don't flash before live TTMS data loads
+      loading: true,
+      students: []
     };
   },
   computed: {
@@ -134,11 +77,10 @@ window.TTMS.pages.admin.StudentListPage = {
         if (!matchesCurriculum || !matchesYear) return false;
         if (!q) return true;
         return (
-          stu.name.toLowerCase().includes(q) ||
-          stu.id.toLowerCase().includes(q) ||
-          stu.curriculum.toLowerCase().includes(q) ||
-          stu.year.toLowerCase().includes(q) ||
-          stu.email.toLowerCase().includes(q)
+          (stu.name || "").toLowerCase().includes(q) ||
+          (stu.id || "").toLowerCase().includes(q) ||
+          (stu.curriculum || "").toLowerCase().includes(q) ||
+          (stu.year || "").toLowerCase().includes(q)
         );
       });
     }
@@ -148,12 +90,12 @@ window.TTMS.pages.admin.StudentListPage = {
     // WHAT TO CHANGE (SinQi):
     //   1. Implement `api.getStudents()` using `?entity=pelajar&session_id={adminSessionId}&limit=1000&offset=0`.
     //   2. Add a Student Timetable view/button when clicking a student card using `?entity=pelajar_subjek&no_matrik={id}` -> `?entity=jadual_subjek`.
-    const api = window.TTMS.services.api;
     Promise.all([
       api.getStudents(),
       api.getCurriculums()
     ]).then(([remoteStudents, remoteCurrs]) => {
       if (remoteStudents) this.students = remoteStudents;
+      this.loading = false;
       if (remoteCurrs) {
         this.curriculumOptions = [
           { value: "ALL", label: "All Curriculums" },
@@ -194,9 +136,36 @@ window.TTMS.pages.admin.StudentListPage = {
     },
 
     // Clicking a student card toggles its selected preview state
-    selectStudent(student) {
-      this.selectedStudent =
-        this.selectedStudent && this.selectedStudent.id === student.id ? null : student;
+    async selectStudent(student) {
+      this.selectedStudent = student;
+      this.sampleTimetable = [];
+      try {
+        const remote = await api.getTimetable("Student", student.id);
+        if (Array.isArray(remote)) {
+          this.sampleTimetable = remote;
+        }
+      } catch (err) {
+        // Leave empty if offline
+      }
+    },
+
+    closeStudentTimetable() {
+      this.selectedStudent = null;
+    },
+
+    eventsForDay(dayKey) {
+      return this.sampleTimetable.filter((item) => item.day === dayKey);
+    },
+
+    eventBlockStyle(item) {
+      const hourHeight = 40;
+      const top = (item.startHour - 8) * hourHeight + 2;
+      const height = item.durationHours * hourHeight - 4;
+      return {
+        top: `calc(${top} * var(--u))`,
+        height: `calc(${height} * var(--u))`,
+        backgroundColor: item.color || "#D7E8FF"
+      };
     }
   },
   /*
@@ -206,7 +175,9 @@ window.TTMS.pages.admin.StudentListPage = {
    */
   template: `
     <section class="lec-page">
-      <!-- Search Bar -->
+      <!-- Student Directory List -->
+      <template v-if="!selectedStudent">
+        <!-- Search Bar -->
       <div class="lec-search-wrap">
         <input
           v-model="searchQuery"
@@ -302,8 +273,13 @@ window.TTMS.pages.admin.StudentListPage = {
         </span>
       </div>
 
+      <!-- Loading State -->
+      <div v-if="loading" class="lec-empty">
+        <p>Loading students...</p>
+      </div>
+
       <!-- Student Cards -->
-      <div v-if="filteredStudents.length" class="lec-list">
+      <div v-else-if="filteredStudents.length" class="lec-list">
         <button
           v-for="student in filteredStudents"
           :key="student.id"
@@ -332,8 +308,6 @@ window.TTMS.pages.admin.StudentListPage = {
 
             <div class="lec-meta-lines">
               <span class="lec-meta-line">Matric ID: {{ student.id }} • {{ student.semester }}</span>
-              <span class="lec-meta-line">Advisor: {{ student.advisor }}</span>
-              <span class="lec-meta-line">{{ student.email }}</span>
             </div>
           </div>
         </button>
@@ -341,15 +315,85 @@ window.TTMS.pages.admin.StudentListPage = {
 
       <!-- Empty State -->
       <div v-else class="lec-empty">
-        <p>No student found matching your search or filter selection.</p>
+        <p>No student found.</p>
         <button type="button" class="lec-reset-btn" @click="resetFilters">
           Show All Students
         </button>
       </div>
+      </template>
 
-      <p v-if="selectedStudent" class="sec-notice">
-        Selected: {{ selectedStudent.name }} ({{ selectedStudent.id }} • {{ selectedStudent.curriculum }} {{ selectedStudent.year }})
-      </p>
+      <!-- Student Timetable View (Admin Only) -->
+      <template v-else>
+        <div class="ven-sched-info">
+          <div>
+            <h2 class="ven-sched-name">{{ selectedStudent.name }}</h2>
+            <p class="ven-sched-loc">{{ selectedStudent.id }} • {{ selectedStudent.curriculum }} • {{ selectedStudent.year }}</p>
+          </div>
+          <span class="lec-curr-pill">{{ selectedStudent.semester }}</span>
+        </div>
+
+        <div class="tt-card">
+          <header class="tt-card-header">
+            <div class="tt-weekly-days-row">
+              <div></div>
+              <div v-for="day in weekDays" :key="day.key" class="tt-week-day-btn">
+                <span>{{ day.short }}</span>
+                <span class="tt-week-day-num">{{ day.dateNum }}</span>
+              </div>
+            </div>
+          </header>
+
+          <div class="tt-grid-body">
+            <div class="tt-time-col" aria-hidden="true">
+              <div v-for="hour in hours" :key="hour" class="tt-time-slot">
+                {{ hour }}
+              </div>
+            </div>
+
+            <div class="tt-events-area">
+              <div class="tt-hour-lines" aria-hidden="true">
+                <div v-for="hour in hours" :key="hour" class="tt-hour-line"></div>
+              </div>
+
+              <div class="tt-weekly-cols">
+                <div v-for="day in weekDays" :key="day.key" class="tt-weekly-col">
+                  <button
+                    v-for="item in eventsForDay(day.key)"
+                    :key="item.id"
+                    type="button"
+                    class="tt-week-event"
+                    :style="eventBlockStyle(item)"
+                    :title="item.code + ' • ' + item.venue"
+                    @click="selectedStudentEvent = item"
+                  >
+                    <span class="tt-week-event-code">{{ item.code }}</span>
+                    <span class="tt-week-event-meta">{{ item.venue }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Class Detail Modal -->
+        <div v-if="selectedStudentEvent" class="notif-modal-backdrop" @click.self="selectedStudentEvent = null">
+          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
+            <div class="notif-modal-head">
+              <h2 class="notif-modal-title">{{ selectedStudentEvent.code }}</h2>
+              <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedStudentEvent = null">
+                &times;
+              </button>
+            </div>
+            <div class="ven-list" style="gap: calc(6 * var(--u));">
+              <p class="ven-name">{{ selectedStudentEvent.courseName || selectedStudentEvent.title }}</p>
+              <p class="ven-location">Section: {{ selectedStudentEvent.section || '-' }}</p>
+              <p class="ven-location">Lecturer: {{ selectedStudentEvent.lecturer || 'Faculty Lecturer' }}</p>
+              <p class="ven-location">Time: {{ selectedStudentEvent.startHour }}:00 - {{ selectedStudentEvent.startHour + selectedStudentEvent.durationHours }}:00</p>
+              <p class="ven-location">Venue: {{ selectedStudentEvent.venue }}</p>
+            </div>
+          </div>
+        </div>
+      </template>
     </section>
   `
 };

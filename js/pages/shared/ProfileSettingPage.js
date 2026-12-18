@@ -1,3 +1,6 @@
+import api from "../../services/api.js";
+import auth from "../../services/auth.js";
+
 /**
  * ProfileSettingPage.js — FRONTEND VIEW (Options API: Role-Based Profile & Settings)
  * -----------------------------------------------------------------------------
@@ -6,7 +9,7 @@
  *  - Lecturer: Teaching hour distribution donut chart (via Google Charts API)
  *  - Admin   : Faculty heading + General & Support settings + Logout
  */
-window.TTMS.pages.shared.ProfileSettingPage = {
+export default {
   name: "ProfileSettingPage",
   props: {
     currentRole: {
@@ -113,14 +116,14 @@ window.TTMS.pages.shared.ProfileSettingPage = {
   methods: {
     // Loads user profile details from the API service and redraws the chart if Lecturer
     async loadProfile() {
-      const session = window.TTMS.services.auth.getSession();
+      const session = auth.getSession();
       const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
       // CURRENT: Displays demo `profilesByRole` + Google Charts Lecturer teaching donut chart.
       // WHAT TO CHANGE (Nicole): Implement `api.getProfile(role, userId)` in `api.js` using:
       //   - Base user info from `auth.getSession()` (`fullName`, `username`, `staffNo`) + `getActiveSessionSemester()`
       //   - Student : `pelajar_subjek` + `kurikulum_subjek` for Compulsory / Elective / Total counts
       //   - Lecturer: `pensyarah_subjek` + `?entity=stat_lecturers_dayhours` for live teaching donut data
-      const remote = await window.TTMS.services.api.getProfile(this.currentRole, userId);
+      const remote = await api.getProfile(this.currentRole, userId);
       if (remote) {
         this.profilesByRole[this.currentRole] = remote;
         if (this.currentRole === "Lecturer") {

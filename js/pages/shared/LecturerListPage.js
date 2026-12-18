@@ -1,9 +1,11 @@
+import api from "../../services/api.js";
+
 /**
  * FILE PURPOSE: Shared Lecturer List Page (Options API for Student, Lecturer, and Admin).
  * - Opened from the "Lecturers" quick button on the Home page.
  * - Searches lecturers in real time, filters by curriculum, and opens LecturerDetailPage on click.
  */
-window.TTMS.pages.shared.LecturerListPage = {
+export default {
   name: "LecturerListPage",
   emits: ["navigate"],
   data() {
@@ -126,10 +128,10 @@ window.TTMS.pages.shared.LecturerListPage = {
         if (!matchesCurriculum) return false;
         if (!q) return true;
         return (
-          lec.name.toLowerCase().includes(q) ||
-          lec.id.toLowerCase().includes(q) ||
-          lec.curriculum.toLowerCase().includes(q) ||
-          lec.courses.toLowerCase().includes(q)
+          (lec.name || "").toLowerCase().includes(q) ||
+          (lec.id || "").toLowerCase().includes(q) ||
+          (lec.curriculum || "").toLowerCase().includes(q) ||
+          (lec.courses || "").toLowerCase().includes(q)
         );
       });
     }
@@ -138,13 +140,20 @@ window.TTMS.pages.shared.LecturerListPage = {
     // CURRENT: Calls `api.getLecturers()` and `api.getCurriculums()` on mount; shows sample `lecturers` while null.
     // WHAT TO CHANGE (SinQi): Implement `api.getLecturers()` using `?entity=pensyarah` (requires `adminSessionId`)
     // and `api.getCurriculums()` (`?entity=kurikulum`). Keep search & curriculum dropdown filter as-is.
-    const api = window.TTMS.services.api;
     Promise.all([
       api.getLecturers(),
       api.getCurriculums()
     ]).then(([remoteLecturers, remoteCurrs]) => {
-      if (remoteLecturers) this.lecturers = remoteLecturers;
-      if (remoteCurrs) {
+      if (remoteLecturers) {
+        this.lecturers = remoteLecturers;
+        const uniqueDepts = [...new Set(remoteLecturers.map((l) => l.curriculum).filter(Boolean))];
+        if (uniqueDepts.length) {
+          this.curriculumOptions = [
+            { value: "ALL", label: "All Curriculums" },
+            ...uniqueDepts.map((d) => ({ value: d, label: d }))
+          ];
+        }
+      } else if (remoteCurrs) {
         this.curriculumOptions = [
           { value: "ALL", label: "All Curriculums" },
           ...remoteCurrs.map((c) => ({ value: c.code, label: c.code }))

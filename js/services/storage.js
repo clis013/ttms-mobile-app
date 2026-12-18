@@ -3,12 +3,7 @@
  * - Initializes the global `window.TTMS` namespace so all scripts work via file:// and http://.
  * - Saves and reads JSON values in browser localStorage (used for login sessions and cached API data).
  */
-window.TTMS = window.TTMS || {};
-window.TTMS.services = window.TTMS.services || {};
-window.TTMS.components = window.TTMS.components || {};
-window.TTMS.pages = window.TTMS.pages || { shared: {}, student: {}, admin: {} };
-
-window.TTMS.services.storage = {
+const storage = {
   // Read a saved value from localStorage and convert it from JSON string back to JS object
   get(key, fallback = null) {
     try {
@@ -29,3 +24,5 @@ window.TTMS.services.storage = {
     localStorage.removeItem(key);
   }
 };
+
+export default storage;

@@ -3,15 +3,11 @@
  * - Renders the 4 main tabs at the bottom of the screen: Home, Star, Analysis, Profile Setting.
  * - Highlights whichever tab matches the current page (including subpages opened from Home).
  */
-(function () {
-  // Any of these subpages will keep the "Home" icon highlighted in the bottom bar
-  const HOME_ROUTES = [
+// Any of these subpages will keep the "Home" icon highlighted in the bottom bar
+const HOME_ROUTES = [
     "home",
     "announcement",
     "timetable",
-    "curriculum",
-    "curriculum-sections",
-    "curriculum-section-detail",
     "lecturers",
     "lecturer-detail",
     "students",
@@ -20,7 +16,7 @@
     "more"
   ];
 
-  window.TTMS.components.BottomNav = {
+export default {
   name: "BottomNav",
   props: {
     currentRoute: {
@@ -101,4 +97,3 @@
     </nav>
   `
   };
-})();

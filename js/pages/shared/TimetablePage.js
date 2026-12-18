@@ -1,3 +1,6 @@
+import api from "../../services/api.js";
+import auth from "../../services/auth.js";
+
 /**
  * TimetablePage.js — FRONTEND VIEW (Options API: Role-Based Class, Exam & Faculty Timetables)
  * -----------------------------------------------------------------------------
@@ -7,7 +10,7 @@
  *  - Admin: Two-step flow -> (1) Pick a Curriculum, then (2) Inspect all
  *    courses and sections side-by-side across the week (with Year filter).
  */
-window.TTMS.pages.shared.TimetablePage = {
+export default {
   name: "TimetablePage",
   props: {
     currentRole: {
@@ -19,9 +22,11 @@ window.TTMS.pages.shared.TimetablePage = {
     return {
       // Student/Lecturer UI state: Class vs Exam tab, Daily vs Weekly grid, active day
       activeTab: "class",
-      viewMode: "daily",
+      viewMode: "weekly",
       menuOpen: false,
       selectedDayIndex: 1, // Tuesday, 08 December
+      selectedClassEvent: null,
+      errorMessage: "",
 
       // Admin curriculum-wide timetable state (Step 1 selection + Step 2 filters)
       selectedAdminCurriculum: null,
@@ -178,44 +183,7 @@ window.TTMS.pages.shared.TimetablePage = {
         }
       ],
 
-      // TODO (TEAMMATE): Fallback curriculum list — replaced via api.getCurriculums() (shared cache)
-      adminCurriculums: [
-        {
-          code: "SECVH",
-          name: "Bachelor of Computer Science (Graphics and Multimedia Software)",
-          coursesCount: 14,
-          sectionsCount: 28,
-          highlighted: true
-        },
-        {
-          code: "SECJH",
-          name: "Bachelor of Computer Science (Software Engineering)",
-          coursesCount: 15,
-          sectionsCount: 32,
-          highlighted: false
-        },
-        {
-          code: "SECRH",
-          name: "Bachelor of Computer Science (Computer Networks & Security)",
-          coursesCount: 13,
-          sectionsCount: 24,
-          highlighted: false
-        },
-        {
-          code: "SECPH",
-          name: "Bachelor of Computer Science (Data Engineering)",
-          coursesCount: 12,
-          sectionsCount: 22,
-          highlighted: false
-        },
-        {
-          code: "SECBH",
-          name: "Bachelor of Computer Science (Bioinformatics)",
-          coursesCount: 11,
-          sectionsCount: 18,
-          highlighted: false
-        }
-      ],
+      adminCurriculums: [],
 
       // TODO (TEAMMATE): Fallback Admin curriculum weekly timetable — replaced via api.getCurriculumWeeklyTimetable()
       adminCurriculumSchedules: {
@@ -268,6 +236,11 @@ window.TTMS.pages.shared.TimetablePage = {
       this.menuOpen = false;
       this.adminYearMenuOpen = false;
       this.selectedAdminEvent = null;
+      this.loadRoleTimetableData();
+    }
+  },
+  watch: {
+    currentRole() {
       this.loadRoleTimetableData();
     }
   },
@@ -367,14 +340,15 @@ window.TTMS.pages.shared.TimetablePage = {
 
     // Fetches timetable data appropriate for the current role from api.js
     async loadRoleTimetableData() {
-      const api = window.TTMS.services.api;
-      const session = window.TTMS.services.auth.getSession();
+      const session = auth.getSession();
 
       if (this.currentRole === "Admin") {
         // CURRENT: Loads fallback `adminCurriculums` unless `api.getCurriculums()` returns live data.
         // WHAT TO CHANGE (SinQi & ZhiHui): Implement `api.getCurriculums()` using `?entity=kurikulum` (cached).
         const remoteCurrs = await api.getCurriculums();
-        if (remoteCurrs) this.adminCurriculums = remoteCurrs;
+        if (Array.isArray(remoteCurrs) && remoteCurrs.length > 0) {
+          this.adminCurriculums = remoteCurrs;
+        }
         return;
       }
 
@@ -383,12 +357,35 @@ window.TTMS.pages.shared.TimetablePage = {
       //   1. Implement `api.getTimetable(role, userId)` using `pelajar_subjek` / `pensyarah_subjek` -> `jadual_subjek`.
       //   2. Implement `api.getExamTimetable()` using `api.localDbUrl` (TTMS has no exam endpoint)
       //      and replace the `.tt-exam-placeholder` block in the template below with searchable exam cards.
-      const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
-      const remoteTt = await api.getTimetable(this.currentRole, userId);
-      if (remoteTt) {
-        if (this.currentRole === "Lecturer") this.lecturerEvents = remoteTt;
-        else this.studentEvents = remoteTt;
+      this.errorMessage = "";
+      try {
+        const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
+        const remoteTt = await api.getTimetable(this.currentRole, userId);
+        if (Array.isArray(remoteTt)) {
+          if (this.currentRole === "Lecturer") this.lecturerEvents = remoteTt;
+          else this.studentEvents = remoteTt;
+        }
+      } catch (err) {
+        this.errorMessage = "Unable to connect to the TTMS web data service. Showing offline timetable.";
       }
+    },
+
+    openClassDetail(item) {
+      this.selectedClassEvent = item;
+    },
+
+    closeClassDetail() {
+      this.selectedClassEvent = null;
+    },
+
+    formatSlotTime(item) {
+      const start = `${item.startHour}:00`;
+      const end = `${item.startHour + item.durationHours}:00`;
+      return `${start} - ${end}`;
+    },
+
+    downloadTimetablePdf() {
+      window.print();
     },
 
     // Admin Step 1 -> Step 2: opens the selected curriculum and loads its weekly grid
@@ -400,7 +397,6 @@ window.TTMS.pages.shared.TimetablePage = {
       // CURRENT: Uses fallback `adminCurriculumSchedules` when `api.getCurriculumWeeklyTimetable()` returns null.
       // WHAT TO CHANGE (SinQi / ZhiHui): Implement `api.getCurriculumWeeklyTimetable(code, semKey)` in `api.js`
       // using `kurikulum_subjek`, `subjek_seksyen`, `jadual_subjek`, and `jadual_ruang`.
-      const api = window.TTMS.services.api;
       const sem = await api.getActiveSessionSemester();
       const semKey = sem ? `${sem.sesi}-${sem.semester}` : "2026/2027-1";
       const remoteWeekly = await api.getCurriculumWeeklyTimetable(curr.code, semKey);
@@ -438,12 +434,6 @@ window.TTMS.pages.shared.TimetablePage = {
           <span class="curr-year-pill" style="cursor: default;">Sem 1, 26/27</span>
         </div>
 
-        <h1 class="curr-program-title" style="margin-bottom: 18px;">
-          Select Curriculum
-        </h1>
-        <p class="adm-tt-subtitle">
-          Choose a curriculum to inspect all courses and sections for the semester in weekly view.
-        </p>
 
         <div class="curr-list">
           <button
@@ -595,20 +585,18 @@ window.TTMS.pages.shared.TimetablePage = {
           >
             My Class
           </button>
-
-          <button
-            type="button"
-            role="tab"
-            class="tt-tab tt-tab-exam"
-            :class="{ active: activeTab === 'exam' }"
-            :aria-selected="activeTab === 'exam'"
-            @click="activeTab = 'exam'; menuOpen = false"
-          >
-            Exam
-          </button>
         </div>
 
-        <div v-if="activeTab === 'class'" class="tt-view-control">
+        <div v-if="activeTab === 'class'" class="tt-view-control" style="display: flex; align-items: center; gap: calc(8 * var(--u));">
+          <button
+            v-if="viewMode === 'weekly'"
+            type="button"
+            class="tt-view-pill"
+            aria-label="Download Weekly Timetable PDF"
+            @click="downloadTimetablePdf"
+          >
+            <span>PDF</span>
+          </button>
           <button
             type="button"
             class="tt-view-pill"
@@ -647,9 +635,12 @@ window.TTMS.pages.shared.TimetablePage = {
         </div>
       </div>
 
+      <!-- Exception Flow Error Banner -->
+      <p v-if="errorMessage" class="login-error" style="margin-bottom: calc(10 * var(--u));">{{ errorMessage }}</p>
+
       <!-- Main Timetable Card -->
       <div class="tt-card">
-        <template v-if="activeTab === 'class'">
+        <template v-if="true">
           <!-- Card Header: Daily or Weekly -->
           <header class="tt-card-header">
             <div v-if="viewMode === 'daily'" class="tt-daily-header-row">
@@ -705,7 +696,9 @@ window.TTMS.pages.shared.TimetablePage = {
                   v-for="item in dailyEvents"
                   :key="item.id"
                   class="tt-event-block"
+                  style="cursor: pointer;"
                   :style="eventBlockStyle(item)"
+                  @click="openClassDetail(item)"
                 >
                   <h3 class="tt-event-title">{{ item.title }}</h3>
                   <p class="tt-event-meta">{{ item.section }}</p>
@@ -713,7 +706,7 @@ window.TTMS.pages.shared.TimetablePage = {
                 </article>
 
                 <div v-if="!dailyEvents.length" class="tt-empty-day">
-                  No classes scheduled on {{ selectedDay.fullLabel }}.
+                  No class scheduled for the selected period.
                 </div>
               </div>
 
@@ -727,7 +720,7 @@ window.TTMS.pages.shared.TimetablePage = {
                     class="tt-week-event"
                     :style="eventBlockStyle(item)"
                     :title="item.title + ' • ' + item.section + ' • ' + item.venue"
-                    @click="openDayFromWeekly(idx)"
+                    @click="openClassDetail(item)"
                   >
                     <span class="tt-week-event-code">{{ item.code }}</span>
                     <span class="tt-week-event-meta">{{ item.section }}</span>
@@ -738,16 +731,24 @@ window.TTMS.pages.shared.TimetablePage = {
             </div>
           </div>
         </template>
+      </div>
 
-        <!-- Exam Tab Placeholder -->
-        <div v-else class="tt-exam-placeholder">
-          <h3>Exam Timetable</h3>
-          <p>
-            {{ currentRole === 'Lecturer'
-              ? 'Lecturer exam invigilation & exam timetable UI is not done yet (placeholder).'
-              : 'Exam tab UI is not done yet (placeholder).'
-            }}
-          </p>
+      <!-- Alternative Flow 1: Detailed Class Information Card Modal -->
+      <div v-if="selectedClassEvent" class="notif-modal-backdrop" @click.self="closeClassDetail">
+        <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
+          <div class="notif-modal-head">
+            <h2 class="notif-modal-title">{{ selectedClassEvent.code }}</h2>
+            <button type="button" class="notif-close-btn" aria-label="Close class details" @click="closeClassDetail">
+              &times;
+            </button>
+          </div>
+          <div class="ven-list" style="gap: calc(6 * var(--u));">
+            <p class="ven-name">{{ selectedClassEvent.courseName || selectedClassEvent.title }}</p>
+            <p class="ven-location">Section: {{ selectedClassEvent.section }}</p>
+            <p class="ven-location">Lecturer: {{ selectedClassEvent.lecturer || 'Faculty Lecturer' }}</p>
+            <p class="ven-location">Time: {{ formatSlotTime(selectedClassEvent) }}</p>
+            <p class="ven-location">Venue: {{ selectedClassEvent.venue }}</p>
+          </div>
         </div>
       </div>
     </section>

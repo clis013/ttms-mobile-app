@@ -1,15 +1,22 @@
 /**
- * FILE PURPOSE: Root Vue.js Controller & Page Router (Options API).
- * - Registers all page components & bottom navigation on the root Vue app.
+ * FILE PURPOSE: Root Vue.js Controller & Page Router (Options API + ES Modules).
+ * - Imports and registers all page components & bottom navigation on the root Vue app.
  * - Tracks the active route in `data()` (`route.name`), login state, and demo role.
- * - Handles Back button hierarchy, URL hash syncing (#/home, #/timetable), and role switching.
+ * - Handles Back button hierarchy and role switching using Vue state.
  */
-(function () {
-  const auth = window.TTMS.services.auth;
-  const sharedPages = window.TTMS.pages.shared;
-  const adminPages = window.TTMS.pages.admin;
-  const studentPages = window.TTMS.pages.student;
-  const BottomNav = window.TTMS.components.BottomNav;
+import auth from "./services/auth.js";
+import BottomNav from "./components/BottomNav.js";
+
+import LoginPage from "./pages/shared/LoginPage.js";
+import HomePage from "./pages/shared/HomePage.js";
+import TimetablePage from "./pages/shared/TimetablePage.js";
+import LecturerListPage from "./pages/shared/LecturerListPage.js";
+import LecturerDetailPage from "./pages/shared/LecturerDetailPage.js";
+import VenueListPage from "./pages/shared/VenueListPage.js";
+import StarPage from "./pages/shared/StarPage.js";
+import AnalysisPage from "./pages/shared/AnalysisPage.js";
+import ProfileSettingPage from "./pages/shared/ProfileSettingPage.js";
+import StudentListPage from "./pages/admin/StudentListPage.js";
 
   // Short labels shown inside the floating role-switcher circle button
   const DEMO_ROLES = ["Student", "Lecturer", "Admin"];
@@ -23,17 +30,11 @@
   const VALID_ROUTES = [
     "login",
     "home",
-    "announcement",
     "timetable",
-    "curriculum",
-    "curriculum-sections",
-    "curriculum-section-detail",
     "lecturers",
     "lecturer-detail",
     "students",
     "venues",
-    "events",
-    "more",
     "star",
     "analysis",
     "profile"
@@ -64,45 +65,20 @@
     return !allowed || allowed.includes(role);
   }
 
-  // Reads the browser URL hash (#/home, #/venues...) and guards login & role access
-  function parseHash(isAuthenticated, role) {
-    const raw = window.location.hash.replace(/^#\/?/, "");
-    const name = raw.split("?")[0];
-    if (!isAuthenticated) {
-      return "login";
-    }
-    if (!name || name === "login") {
-      return "home";
-    }
-    if (!VALID_ROUTES.includes(name) || !isAllowedRoute(name, role)) {
-      return "home";
-    }
-    return name;
-  }
-
   const vueApp = Vue.createApp({
     // Register all page components for use as kebab-case tags in index.html
     components: {
       BottomNav,
-      // Shared & role-adaptive pages (js/pages/shared/)
-      LoginPage: sharedPages.LoginPage,
-      HomePage: sharedPages.HomePage,
-      AnnouncementPage: sharedPages.AnnouncementPage,
-      TimetablePage: sharedPages.TimetablePage,
-      CurriculumPage: sharedPages.CurriculumPage,
-      CurriculumSectionListPage: sharedPages.CurriculumSectionListPage,
-      LecturerListPage: sharedPages.LecturerListPage,
-      LecturerDetailPage: sharedPages.LecturerDetailPage,
-      VenueListPage: sharedPages.VenueListPage,
-      EventsPage: sharedPages.EventsPage,
-      MoreDemoPage: sharedPages.MoreDemoPage,
-      StarPage: sharedPages.StarPage,
-      AnalysisPage: sharedPages.AnalysisPage,
-      ProfileSettingPage: sharedPages.ProfileSettingPage,
-      // Student-only pages (js/pages/student/)
-      CurriculumSectionDetailPage: studentPages.CurriculumSectionDetailPage,
-      // Admin-only pages (js/pages/admin/)
-      StudentListPage: adminPages.StudentListPage
+      LoginPage,
+      HomePage,
+      TimetablePage,
+      LecturerListPage,
+      LecturerDetailPage,
+      VenueListPage,
+      StarPage,
+      AnalysisPage,
+      ProfileSettingPage,
+      StudentListPage
     },
 
     data() {
@@ -116,7 +92,7 @@
         demoRoles: DEMO_ROLES,
         roleMenuOpen: false,
         route: {
-          name: parseHash(isAuthenticated, currentRole),
+          name: isAuthenticated ? "home" : "login",
           params: {}
         }
       };
@@ -135,7 +111,7 @@
     },
 
     methods: {
-      // Changes the current screen and updates the URL hash
+      // Changes the current screen in Vue state
       navigate(target) {
         this.roleMenuOpen = false;
         const requested = VALID_ROUTES.includes(target.name) ? target.name : "home";
@@ -144,13 +120,34 @@
           nextName = "home";
         }
         this.route = { name: nextName, params: target.params || {} };
-        const nextHash = `#/${nextName}`;
-        if (window.location.hash !== nextHash) {
-          window.location.hash = nextHash;
-        }
       },
 
       goBack() {
+        if (
+          this.route.name === "venues" &&
+          this.$refs.venueListPage &&
+          this.$refs.venueListPage.selectedVenue
+        ) {
+          this.$refs.venueListPage.closeVenueSchedule();
+          return;
+        }
+        if (
+          this.route.name === "students" &&
+          this.$refs.studentListPage &&
+          this.$refs.studentListPage.selectedStudent
+        ) {
+          this.$refs.studentListPage.closeStudentTimetable();
+          return;
+        }
+        if (
+          this.route.name === "curriculum" &&
+          this.$refs.curriculumPage &&
+          this.$refs.curriculumPage.requiresCurriculumSelect &&
+          this.$refs.curriculumPage.selectedCurriculum
+        ) {
+          this.$refs.curriculumPage.backToCurriculumSelect();
+          return;
+        }
         const parent = PARENT_ROUTE[this.route.name] || "home";
         this.navigate({ name: parent, params: this.route.params });
       },
@@ -192,24 +189,8 @@
         this.roleMenuOpen = false;
         auth.clearSession();
         this.navigate({ name: "login" });
-      },
-
-      onHashChange() {
-        const nextName = parseHash(this.isAuthenticated, this.currentRole);
-        if (this.route.name !== nextName) {
-          this.route = { name: nextName, params: this.route.params };
-        }
       }
-    },
-
-    mounted() {
-      window.addEventListener("hashchange", this.onHashChange);
-    },
-
-    unmounted() {
-      window.removeEventListener("hashchange", this.onHashChange);
     }
   });
 
   vueApp.mount("#app");
-})();

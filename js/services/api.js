@@ -12,12 +12,15 @@
  *      and implement it using `this.getActiveSessionSemester()`, `this.getJson()`,
  *      `this.cachedFetch()` (or `this.postJson()` for Local DB), and `this.parseJsonField()`.
  *   3. Protected entities (`pensyarah`, `pelajar`, `subjek_pelajar`) must include
- *      `session_id: window.TTMS.services.auth.getSession().adminSessionId`.
+ *      `session_id: auth.getSession().adminSessionId`.
  */
-window.TTMS.services.api = {
+import storage from "./storage.js";
+import auth from "./auth.js";
+
+const api = {
   // TODO (TEAMMATE): Set TTMS CGI URL (or your backend proxy URL) when connecting live data:
   // Example: "http://web.fc.utm.my/ttms/web_man_webservice_json.cgi"
-  baseUrl: "",
+  baseUrl: "http://web.fc.utm.my/ttms/web_man_webservice_json.cgi",
 
   // Real UTM TTMS CGI URL used by the working reference example (MoreDemoPage.js).
   // Once `baseUrl` above is filled in, your other pages will also use live data.
@@ -118,7 +121,7 @@ window.TTMS.services.api = {
       return this._cache[cacheKey];
     }
     if (!forceRefresh && persist) {
-      const stored = window.TTMS.services.storage.get(`ttms_cache_${cacheKey}`, null);
+      const stored = storage.get(`ttms_cache_${cacheKey}`, null);
       if (stored !== null && stored !== undefined) {
         console.log("[TTMS Cache] HIT (localStorage):", cacheKey);
         this._cache[cacheKey] = stored;
@@ -137,7 +140,7 @@ window.TTMS.services.api = {
         if (data !== null && data !== undefined) {
           this._cache[cacheKey] = data;
           if (persist) {
-            window.TTMS.services.storage.set(`ttms_cache_${cacheKey}`, data);
+            storage.set(`ttms_cache_${cacheKey}`, data);
           }
         }
         return data;
@@ -256,12 +259,20 @@ window.TTMS.services.api = {
       console.log("[TTMS API] Step 1 sesisemester raw (first 3):", Array.isArray(semList) ? semList.slice(0, 3) : semList);
       let activeSem = Array.isArray(semList) && semList.length ? semList[0] : semList;
       if (Array.isArray(semList) && semList.length > 1) {
-        const sortedSems = semList.slice().sort((a, b) => {
-          const keyA = a ? `${String(a.sesi || "").trim()}-${String(a.semester || "").trim()}` : "";
-          const keyB = b ? `${String(b.sesi || "").trim()}-${String(b.semester || "").trim()}` : "";
-          return keyB.localeCompare(keyA);
-        });
-        activeSem = sortedSems[0];
+        const today = new Date().toISOString().slice(0, 10);
+        const currentByDate = semList.find(
+          (s) => s && s.tarikh_mula && s.tarikh_tamat && s.tarikh_mula <= today && today <= s.tarikh_tamat
+        );
+        if (currentByDate) {
+          activeSem = currentByDate;
+        } else {
+          const sortedSems = semList.slice().sort((a, b) => {
+            const keyA = a ? `${String(a.sesi || "").trim()}-${String(a.semester || "").trim()}` : "";
+            const keyB = b ? `${String(b.sesi || "").trim()}-${String(b.semester || "").trim()}` : "";
+            return keyB.localeCompare(keyA);
+          });
+          activeSem = sortedSems[0];
+        }
       }
       if (!activeSem || !activeSem.sesi) {
         throw new Error("Could not read active semester from ?entity=sesisemester.");
@@ -281,18 +292,136 @@ window.TTMS.services.api = {
    */
   async getCurriculums(cohort = "", options = {}) {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE):
-    // const params = cohort ? { entity: "kurikulum", cohort } : { entity: "kurikulum" };
-    // return this.cachedFetch(`kurikulum_${cohort || "all"}`, async () => {
-    //   const rows = await this.getJson("", params);
-    //   return rows.map((r) => ({
-    //     id_kurikulum: r.id_kurikulum,
-    //     code: r.kod_kurikulum,
-    //     name: r.nama_kurikulum,
-    //     intake: r.sesi_masuk
-    //   }));
-    // }, { persist: true, ...options });
-    return null;
+    return this.cachedFetch(`kurikulum_${cohort || "all"}`, async () => {
+      const rows = await this.getJson("", cohort ? { entity: "kurikulum", cohort } : { entity: "kurikulum" });
+      if (!Array.isArray(rows)) return [];
+      const seen = new Set();
+      return rows
+        .filter((r) => r.kod_kurikulum && !seen.has(r.kod_kurikulum) && seen.add(r.kod_kurikulum))
+        .map((r) => ({
+          id_kurikulum: r.id_kurikulum,
+          code: r.kod_kurikulum,
+          name: r.nama_kurikulum || r.kod_kurikulum,
+          intake: r.sesi_masuk || ""
+        }));
+    });
+  },
+
+  async getCurriculumWeeklyTimetable(curriculumCode, semKey) {
+    if (!this.baseUrl || !curriculumCode) return null;
+    const sem = await this.getActiveSessionSemester();
+    const prefixMap = {
+      SECVH: ["SECV", "SECJ3553", "UHLB3132"],
+      SECJH: ["SECJ", "UHLB3132"],
+      SECRH: ["SECR", "UHLB3132"],
+      SECPH: ["SECP", "SECD", "UHLB3132"],
+      SECBH: ["SECB", "UHLB3132"]
+    };
+    const prefixes = prefixMap[curriculumCode] || [curriculumCode.slice(0, 4)];
+
+    return this.cachedFetch(`faculty_tt_${curriculumCode}_${sem.sesi}_${sem.semester}`, async () => {
+      const activeSeksyen = await this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
+        this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester })
+      );
+      if (!Array.isArray(activeSeksyen)) return [];
+
+      const pairs = [];
+      activeSeksyen.forEach((sub) => {
+        const code = String(sub.kod_subjek || "");
+        if (!prefixes.some((p) => code.startsWith(p))) return;
+        const yearMatch = code.match(/\d/);
+        const year = yearMatch ? `Year ${yearMatch[0]}` : "Year 1";
+        const list = Array.isArray(sub.seksyen_list) ? sub.seksyen_list : [];
+        list.forEach((sec) => {
+          pairs.push({
+            kod_subjek: code,
+            nama_subjek: sub.nama_subjek || code,
+            seksyen: sec.seksyen,
+            lecturer: sec.pensyarah || "Faculty Lecturer",
+            year
+          });
+        });
+      });
+
+      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+      const palette = ["#DFF5D8", "#D7E8FF", "#FFE8C2", "#E7DDFB", "#FFD9DB"];
+
+      const rawSlots = await Promise.all(
+        pairs.map(async (p, idx) => {
+          const slots = await this.getJson("", {
+            entity: "jadual_subjek",
+            sesi: sem.sesi,
+            semester: sem.semester,
+            kod_subjek: p.kod_subjek,
+            seksyen: p.seksyen
+          });
+          if (!Array.isArray(slots)) return [];
+          return slots.map((slot) => ({
+            day: dayMap[Number(slot.hari)] || "mon",
+            startHour: Number(slot.masa) + 6,
+            code: p.kod_subjek,
+            title: `${p.kod_subjek} ${p.nama_subjek}`,
+            seksyen: String(p.seksyen),
+            lecturer: p.lecturer,
+            year: p.year,
+            venue: (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA",
+            color: palette[idx % palette.length]
+          }));
+        })
+      );
+
+      // Smart merge: same course at same (day, startHour) -> "Sec 1 & 2"
+      const mergedMap = {};
+      rawSlots.flat().forEach((s) => {
+        const key = `${s.code}|${s.day}|${s.startHour}`;
+        if (!mergedMap[key]) {
+          mergedMap[key] = {
+            id: key,
+            day: s.day,
+            startHour: s.startHour,
+            durationHours: 1,
+            code: s.code,
+            title: s.title,
+            sections: [s.seksyen],
+            venues: [s.venue],
+            lecturer: s.lecturer,
+            year: s.year,
+            color: s.color
+          };
+        } else {
+          if (!mergedMap[key].sections.includes(s.seksyen)) mergedMap[key].sections.push(s.seksyen);
+          if (!mergedMap[key].venues.includes(s.venue)) mergedMap[key].venues.push(s.venue);
+        }
+      });
+
+      return Object.values(mergedMap).map((m) => {
+        const nums = m.sections.map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+        let secLabel;
+        if (nums.length === m.sections.length && nums.length > 2) {
+          const ranges = [];
+          let start = nums[0];
+          let end = nums[0];
+          for (let i = 1; i < nums.length; i++) {
+            if (nums[i] === end + 1) {
+              end = nums[i];
+            } else {
+              ranges.push(start === end ? `${start}` : `${start}-${end}`);
+              start = nums[i];
+              end = nums[i];
+            }
+          }
+          ranges.push(start === end ? `${start}` : `${start}-${end}`);
+          secLabel = `Sec ${ranges.join(", ")}`;
+        } else {
+          secLabel = `Sec ${m.sections.join(" & ")}`;
+        }
+        return {
+          ...m,
+          section: secLabel,
+          venue: m.venues.join(" / ")
+        };
+      });
+    });
   },
 
   /**
@@ -318,26 +447,33 @@ window.TTMS.services.api = {
    */
   async getLecturers(options = {}) {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE):
-    // const session = window.TTMS.services.auth.getSession();
-    // const sem = await this.getActiveSessionSemester();
-    // return this.cachedFetch("lecturers", async () => {
-    //   const rows = await this.getJson("", {
-    //     entity: "pensyarah",
-    //     session_id: session.adminSessionId,
-    //     sesi: sem.sesi,
-    //     semester: sem.semester
-    //   });
-    //   return rows.map((r) => ({
-    //     id: r.no_pekerja,
-    //     name: r.nama,
-    //     curriculum: r.kod_jabatan || "SECVH",
-    //     role: `${r.bil_subjek} subjects • ${r.bil_seksyen} sections`,
-    //     office: r.bilik || "FSKSM",
-    //     email: r.emel || ""
-    //   }));
-    // }, { persist: true, ...options });
-    return null;
+    const session = auth.getSession();
+    if (!session.adminSessionId) return null;
+    const sem = await this.getActiveSessionSemester();
+    const tints = ["#EDE1CF", "#E5E8EB", "#ECE2DF", "#EAE0D3", "#E3E7DF", "#E8E3EF"];
+    const shirts = ["#6A1517", "#3E62A7", "#89191C", "#5C4338", "#4C5E44", "#4A5A6A"];
+    return this.cachedFetch(`lecturers_${sem.sesi}_${sem.semester}`, async () => {
+      const rows = await this.getJson("", {
+        entity: "pensyarah",
+        session_id: session.adminSessionId,
+        sesi: sem.sesi,
+        semester: sem.semester
+      });
+      if (!Array.isArray(rows)) return [];
+      return rows.map((r, i) => ({
+        id: String(r.no_pekerja || ""),
+        name: r.nama || "Lecturer",
+        department: r.kod_jabatan || "FSKSM",
+        curriculum: r.kod_jabatan || "FSKSM",
+        courses: `${r.bil_subjek || 0} subjects, ${r.bil_seksyen || 0} sections`,
+        subjectsCount: r.bil_subjek || 0,
+        sectionsCount: r.bil_seksyen || 0,
+        studentsCount: r.bil_pelajar || 0,
+        bgTint: tints[i % tints.length],
+        shirtColor: shirts[i % shirts.length],
+        hairColor: "#2B2220"
+      }));
+    });
   },
 
   /**
@@ -348,29 +484,41 @@ window.TTMS.services.api = {
    */
   async getStudents(options = {}) {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE):
-    // const session = window.TTMS.services.auth.getSession();
-    // const sem = await this.getActiveSessionSemester();
-    // return this.cachedFetch("students", async () => {
-    //   const rows = await this.getJson("", {
-    //     entity: "pelajar",
-    //     session_id: session.adminSessionId,
-    //     sesi: sem.sesi,
-    //     semester: sem.semester,
-    //     limit: 1000,
-    //     offset: 0
-    //   });
-    //   return rows.map((r) => ({
-    //     id: r.no_matrik,
-    //     name: r.nama,
-    //     curriculum: r.kod_kursus,
-    //     year: `Year ${r.tahun_kursus}`,
-    //     semester: `Sem ${sem.semester}`,
-    //     advisor: r.kod_fakulti || "FSKSM",
-    //     email: `${String(r.no_matrik).toLowerCase()}@graduate.utm.my`
-    //   }));
-    // }, options);
-    return null;
+    const session = auth.getSession();
+    if (!session.adminSessionId) return null;
+    const sem = await this.getActiveSessionSemester();
+    const tints = ["#EDE1CF", "#E5E8EB", "#ECE2DF", "#EAE0D3", "#E3E7DF", "#E8E3EF"];
+    const shirts = ["#6A1517", "#3E62A7", "#89191C", "#5C4338", "#4C5E44", "#4A5A6A"];
+    return this.cachedFetch(`students_${sem.sesi}_${sem.semester}`, async () => {
+      const allRows = [];
+      let offset = 0;
+      const pageSize = 1000;
+      while (true) {
+        const rows = await this.getJson("", {
+          entity: "pelajar",
+          session_id: session.adminSessionId,
+          sesi: sem.sesi,
+          semester: sem.semester,
+          limit: pageSize,
+          offset
+        });
+        if (!Array.isArray(rows) || !rows.length) break;
+        allRows.push(...rows);
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+      return allRows.map((r, i) => ({
+        id: String(r.no_matrik || ""),
+        name: r.nama || "Student",
+        curriculum: r.kod_kursus || "SECVH",
+        year: `Year ${r.tahun_kursus || 1}`,
+        semester: `Sem ${sem.semester}`,
+        advisor: r.kod_fakulti || "FSKSM",
+        bgTint: tints[i % tints.length],
+        shirtColor: shirts[i % shirts.length],
+        hairColor: "#2B2220"
+      }));
+    });
   },
 
   /**
@@ -426,17 +574,6 @@ window.TTMS.services.api = {
     return null;
   },
 
-  /**
-   * Admin Faculty-Wide Curriculum Weekly Timetable:
-   *   Combines `kurikulum_subjek`, `subjek_seksyen`, `jadual_subjek`, and `jadual_ruang`
-   * Expected UI shape: [{ id, day, startHour, durationHours, year, code, title, section, lecturer, venue, color }]
-   */
-  async getCurriculumWeeklyTimetable(curriculumCode, semester) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Aggregate all courses & sections for `curriculumCode` in weekly grid format.
-    return null;
-  },
-
   // =========================================================================
   // 3. LIVE / TIME-SENSITIVE & LOCAL DB DATA
   // =========================================================================
@@ -450,9 +587,87 @@ window.TTMS.services.api = {
    *   - For HomePage.js     : [{ id, startTime, endTime, course, section, venue }]
    */
   async getTimetable(role, userId) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Chain pelajar_subjek / pensyarah_subjek -> jadual_subjek for active sesi & semester.
-    return null;
+    if (!this.baseUrl || role === "Admin") return null;
+    const session = auth.getSession();
+    const sem = await this.getActiveSessionSemester();
+    const sesi = sem.sesi;
+    const semester = sem.semester;
+
+    const isLecturer = role === "Lecturer";
+    const id = userId || (isLecturer ? (session.staffNo || session.username) : session.username);
+    if (!id) return null;
+
+    const cacheKey = `timetable_${role}_${id}_${sesi}_${semester}`;
+    return this.cachedFetch(cacheKey, async () => {
+      const subjectParams = isLecturer
+        ? { entity: "pensyarah_subjek", no_pekerja: id }
+        : { entity: "pelajar_subjek", no_matrik: id };
+
+      const rawSubjects = await this.getJson("", subjectParams);
+      if (!Array.isArray(rawSubjects) || !rawSubjects.length) return [];
+
+      const activeSubjects = rawSubjects.filter(
+        (s) => (!s.sesi || s.sesi === sesi) && (!s.semester || String(s.semester) === String(semester))
+      );
+
+      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+      const palette = ["#DFF5D8", "#D7E8FF", "#FFE8C2", "#E7DDFB", "#FFD9DB"];
+
+      const scheduleLists = await Promise.all(
+        activeSubjects.map(async (sub, idx) => {
+          const slots = await this.getJson("", {
+            entity: "jadual_subjek",
+            sesi,
+            semester,
+            kod_subjek: sub.kod_subjek,
+            seksyen: sub.seksyen
+          });
+          if (!Array.isArray(slots)) return [];
+
+          // Group consecutive hours on the same day
+          const byDay = {};
+          slots.forEach((slot) => {
+            const dayKey = dayMap[Number(slot.hari)] || "mon";
+            const hour = Number(slot.masa) + 6; // masa 2 => 8:00
+            const venue = (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA";
+            if (!byDay[dayKey]) byDay[dayKey] = [];
+            byDay[dayKey].push({ hour, venue });
+          });
+
+          const blocks = [];
+          Object.keys(byDay).forEach((dayKey) => {
+            const sorted = byDay[dayKey].sort((a, b) => a.hour - b.hour);
+            let current = null;
+            sorted.forEach((item) => {
+              if (current && current.startHour + current.durationHours === item.hour && current.venue === item.venue) {
+                current.durationHours += 1;
+              } else {
+                if (current) blocks.push(current);
+                current = {
+                  id: `${sub.kod_subjek}-${sub.seksyen}-${dayKey}-${item.hour}`,
+                  day: dayKey,
+                  startHour: item.hour,
+                  durationHours: 1,
+                  code: sub.kod_subjek,
+                  title: `${sub.kod_subjek} ${sub.nama_subjek || ""}`.trim(),
+                  courseName: sub.nama_subjek || sub.kod_subjek,
+                  section: `Section ${sub.seksyen}`,
+                  lecturer: sub.pensyarah || (isLecturer ? (session.fullName || id) : "Faculty Lecturer"),
+                  venue: item.venue,
+                  color: palette[idx % palette.length]
+                };
+              }
+            });
+            if (current) blocks.push(current);
+          });
+          return blocks;
+        })
+      );
+
+      const result = scheduleLists.flat();
+      console.log("[TTMS Timetable]", { sesi, semester, id, count: result.length, result });
+      return result;
+    });
   },
 
   /**
@@ -474,8 +689,99 @@ window.TTMS.services.api = {
    */
   async getVenues() {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Fetch `ruang` list & check `jadual_ruang` against current time slot for live availability.
-    return null;
+    return this.cachedFetch("venues_FSKSM", async () => {
+      const rows = await this.getJson("", {
+        entity: "ruang",
+        kod_fakulti: "FSKSM"
+      });
+      if (!Array.isArray(rows)) return [];
+      return rows.map((r) => {
+        const code = String(r.kod_ruang || "");
+        const isN28a = code.toUpperCase().includes("N28A");
+        return {
+          id: code,
+          name: r.nama_ruang || r.nama_ruang_singkatan || code,
+          shortName: r.nama_ruang_singkatan || "",
+          fullName: r.nama_ruang || code,
+          floor: r.jenis || "Room",
+          block: isN28a ? "N28a" : "N28",
+          capacity: r.kapasiti || 0,
+          available: true
+        };
+      });
+    });
+  },
+
+  async getVenueSchedule(kodRuang) {
+    if (!this.baseUrl || !kodRuang) return null;
+    const sem = await this.getActiveSessionSemester();
+    return this.cachedFetch(`venue_schedule_${kodRuang}_${sem.sesi}_${sem.semester}`, async () => {
+      const [slots, subjects] = await Promise.all([
+        this.getJson("", {
+          entity: "jadual_ruang",
+          sesi: sem.sesi,
+          semester: sem.semester,
+          kod_ruang: kodRuang
+        }),
+        this.cachedFetch(`subjek_map_${sem.sesi}_${sem.semester}`, async () => {
+          const rows = await this.getJson("", {
+            entity: "subjek",
+            sesi: sem.sesi,
+            semester: sem.semester
+          });
+          const map = {};
+          if (Array.isArray(rows)) {
+            rows.forEach((s) => {
+              if (s.kod_subjek) map[s.kod_subjek] = s.nama_subjek || s.kod_subjek;
+            });
+          }
+          return map;
+        })
+      ]);
+      if (!Array.isArray(slots)) return [];
+      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+      const byDay = {};
+      slots.forEach((slot) => {
+        const dayNum = Number(slot.hari || slot.Hari);
+        const dayKey = dayMap[dayNum] || "mon";
+        const hour = Number(slot.masa) + 6;
+        const sub = slot.subjek || {};
+        const code = sub.kod_subjek || slot.kod_subjek || "CLASS";
+        const courseName = sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code;
+        const sec = sub.seksyen || slot.seksyen || "-";
+        const lecturer = slot.catatan || sub.pensyarah || "Faculty Lecturer";
+        if (!byDay[dayKey]) byDay[dayKey] = [];
+        byDay[dayKey].push({ hour, code, courseName, sec, lecturer });
+      });
+
+      const blocks = [];
+      Object.keys(byDay).forEach((dayKey) => {
+        const sorted = byDay[dayKey].sort((a, b) => a.hour - b.hour);
+        let current = null;
+        sorted.forEach((item) => {
+          if (current && current.startHour + current.durationHours === item.hour && current.code === item.code && current.section === `Section ${item.sec}`) {
+            current.durationHours += 1;
+          } else {
+            if (current) blocks.push(current);
+            current = {
+              id: `${kodRuang}-${dayKey}-${item.hour}-${item.code}`,
+              day: dayKey,
+              startHour: item.hour,
+              durationHours: 1,
+              type: "class",
+              code: item.code,
+              courseName: item.courseName,
+              title: item.courseName,
+              section: `Section ${item.sec}`,
+              lecturer: item.lecturer,
+              venue: kodRuang
+            };
+          }
+        });
+        if (current) blocks.push(current);
+      });
+      return blocks;
+    });
   },
 
   /**
@@ -552,7 +858,7 @@ window.TTMS.services.api = {
    */
   async fetchLiveLecturerExample(queryInput = "") {
     const rootUrl = this.baseUrl || this.liveDemoUrl;
-    const session = window.TTMS.services.auth.getSession();
+    const session = auth.getSession();
     const palette = ["#D7E8FF", "#DFF5D8", "#FFE6C9", "#F6D7FF", "#FFF3C4"];
 
     // STEP 1: Reuse cached active session & semester (fetched ONLY ONCE across whole app)
@@ -840,3 +1146,5 @@ window.TTMS.services.api = {
     };
   }
 };
+
+export default api;

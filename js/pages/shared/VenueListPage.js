@@ -1,35 +1,105 @@
+import api from "../../services/api.js";
+
 /**
  * FILE PURPOSE: Shared Venue List Page (Options API for Student, Lecturer, and Admin).
  * - Opened from the "Venues" quick button on the Home page.
  * - Lets users search rooms, filter by Block (N28 / N28a), and check live Available / Used tags.
  */
-window.TTMS.pages.shared.VenueListPage = {
+export default {
   name: "VenueListPage",
   data() {
     return {
+      activeTab: "list",
       searchQuery: "",
       selectedBlock: "ALL",
       filterMenuOpen: false,
+      // Check Availability tab state
+      availWeekType: "lecture",
+      availCustomStart: "2026-12-01",
+      availCustomEnd: "2026-12-07",
+      availDay: "mon",
+      availSelectedSlots: [2, 3], // Default: 08:00 AM - 09:50 AM
+      availChecked: false,
+      availLoading: false,
+      liveAvailableVenues: [],
+      availDayOptions: [
+        { key: "mon", label: "Monday" },
+        { key: "tue", label: "Tuesday" },
+        { key: "wed", label: "Wednesday" },
+        { key: "thu", label: "Thursday" },
+        { key: "fri", label: "Friday" },
+        { key: "sat", label: "Saturday" },
+        { key: "sun", label: "Sunday" }
+      ],
+      timeSlots: [
+        { no: 1, hour: 7, label: "07:00 AM - 07:50 AM" },
+        { no: 2, hour: 8, label: "08:00 AM - 08:50 AM" },
+        { no: 3, hour: 9, label: "09:00 AM - 09:50 AM" },
+        { no: 4, hour: 10, label: "10:00 AM - 10:50 AM" },
+        { no: 5, hour: 11, label: "11:00 AM - 11:50 AM" },
+        { no: 6, hour: 12, label: "12:00 PM - 12:50 PM" },
+        { no: 7, hour: 13, label: "01:00 PM - 01:50 PM" },
+        { no: 8, hour: 14, label: "02:00 PM - 02:50 PM" },
+        { no: 9, hour: 15, label: "03:00 PM - 03:50 PM" },
+        { no: 10, hour: 16, label: "04:00 PM - 04:50 PM" },
+        { no: 11, hour: 17, label: "05:00 PM - 05:50 PM" },
+        { no: 12, hour: 18, label: "06:00 PM - 06:50 PM" },
+        { no: 13, hour: 19, label: "07:00 PM - 07:50 PM" },
+        { no: 14, hour: 20, label: "08:00 PM - 08:50 PM" },
+        { no: 15, hour: 21, label: "09:00 PM - 09:50 PM" },
+        { no: 16, hour: 22, label: "10:00 PM - 10:50 PM" }
+      ],
       blockOptions: [
         { value: "ALL", label: "All Blocks" },
         { value: "N28", label: "Block N28" },
         { value: "N28a", label: "Block N28a" }
       ],
-      // TODO (TEAMMATE): Fallback venue list — replaced via api.getVenues() (fetched fresh for live availability)
-      venues: [
-        { id: "V01", name: "Hyflex Room", floor: "First floor", block: "N28", available: true },
-        { id: "V02", name: "N28 BK2", floor: "Second floor", block: "N28", available: false },
-        { id: "V03", name: "N28 BK3", floor: "Second floor", block: "N28", available: true },
-        { id: "V04", name: "Active Learning Lab", floor: "Ground floor", block: "N28a", available: true },
-        { id: "V05", name: "N28a BT2", floor: "First floor", block: "N28a", available: false },
-        { id: "V06", name: "Graphics Studio 1", floor: "Third floor", block: "N28a", available: false }
-      ]
+      // Venue schedule detail state (when a venue card is clicked)
+      selectedVenue: null,
+      selectedVenueEvent: null,
+      liveVenueSchedule: null,
+      scheduleViewMode: "weekly",
+      scheduleMenuOpen: false,
+      selectedDayIndex: 1, // Tuesday, 08 December
+      hours: [
+        "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
+        "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
+      ],
+      weekDays: [
+        { key: "mon", short: "Mon", dateNum: "07", fullLabel: "Monday, 07 December" },
+        { key: "tue", short: "Tue", dateNum: "08", fullLabel: "Tuesday, 08 December" },
+        { key: "wed", short: "Wed", dateNum: "09", fullLabel: "Wednesday, 09 December" },
+        { key: "thu", short: "Thu", dateNum: "10", fullLabel: "Thursday, 10 December" },
+        { key: "fri", short: "Fri", dateNum: "11", fullLabel: "Friday, 11 December" }
+      ],
+      venueSchedules: {},
+      venues: []
     };
   },
   computed: {
     selectedBlockLabel() {
       const match = this.blockOptions.find((opt) => opt.value === this.selectedBlock);
       return match ? match.label : "All Blocks";
+    },
+
+    selectedDay() {
+      return this.weekDays[this.selectedDayIndex] || this.weekDays[0];
+    },
+
+    selectedVenueEvents() {
+      if (!this.selectedVenue) return [];
+      if (Array.isArray(this.liveVenueSchedule)) return this.liveVenueSchedule;
+      return this.venueSchedules[this.selectedVenue.id] || [];
+    },
+
+    dailyVenueEvents() {
+      const dayKey = this.selectedDay.key;
+      return this.selectedVenueEvents.filter((item) => item.day === dayKey);
+    },
+
+    availableVenuesForSelection() {
+      if (!this.availChecked || !this.availSelectedSlots.length) return [];
+      return this.liveAvailableVenues;
     },
 
     // Automatically filters venues in real time by both the selected Block and the search bar text
@@ -42,9 +112,11 @@ window.TTMS.pages.shared.VenueListPage = {
         if (!q) return true;
         const statusText = venue.available ? "available" : "used";
         return (
-          venue.name.toLowerCase().includes(q) ||
-          venue.floor.toLowerCase().includes(q) ||
-          venue.block.toLowerCase().includes(q) ||
+          (venue.name || "").toLowerCase().includes(q) ||
+          (venue.shortName || "").toLowerCase().includes(q) ||
+          (venue.id || "").toLowerCase().includes(q) ||
+          (venue.floor || "").toLowerCase().includes(q) ||
+          (venue.block || "").toLowerCase().includes(q) ||
           statusText.includes(q)
         );
       });
@@ -56,7 +128,7 @@ window.TTMS.pages.shared.VenueListPage = {
     //   1. Implement `api.getVenues()` using `?entity=ruang&kod_fakulti=FSKSM` + fresh `?entity=jadual_ruang`
     //      (any `(hari 1..5, masa 2..11)` missing from `jadual_ruang` = Available).
     //   2. Optionally open a room schedule modal/page when tapping a venue card to display free vs used slots.
-    window.TTMS.services.api.getVenues().then((remote) => {
+    api.getVenues().then((remote) => {
       if (remote) {
         this.venues = remote;
       }
@@ -72,12 +144,150 @@ window.TTMS.pages.shared.VenueListPage = {
       this.searchQuery = "";
       this.selectedBlock = "ALL";
       this.filterMenuOpen = false;
+    },
+
+    toggleAvailSlot(slotNo) {
+      const idx = this.availSelectedSlots.indexOf(slotNo);
+      if (idx >= 0) {
+        this.availSelectedSlots.splice(idx, 1);
+      } else {
+        this.availSelectedSlots.push(slotNo);
+        this.availSelectedSlots.sort((a, b) => a - b);
+      }
+      this.availChecked = false;
+    },
+
+    async checkVenueAvailability() {
+      if (!this.availSelectedSlots.length) return;
+      this.availLoading = true;
+      this.availChecked = true;
+      const selectedHours = this.availSelectedSlots
+        .map((no) => {
+          const slot = this.timeSlots.find((s) => s.no === no);
+          return slot ? slot.hour : null;
+        })
+        .filter((h) => h !== null);
+
+      try {
+        const results = await Promise.all(
+          this.venues.map(async (venue) => {
+            const remote = await api.getVenueSchedule(venue.id);
+            const events = Array.isArray(remote) ? remote : (this.venueSchedules[venue.id] || []);
+            const hasConflict = events.some((evt) => {
+              if (evt.day !== this.availDay) return false;
+              const evtStart = evt.startHour;
+              const evtEnd = evt.startHour + evt.durationHours;
+              return selectedHours.some((h) => h >= evtStart && h < evtEnd);
+            });
+            return hasConflict ? null : venue;
+          })
+        );
+        this.liveAvailableVenues = results.filter(Boolean);
+      } catch (err) {
+        this.liveAvailableVenues = [];
+      } finally {
+        this.availLoading = false;
+      }
+    },
+
+    async openVenueSchedule(venue) {
+      this.selectedVenue = venue;
+      this.selectedVenueEvent = null;
+      this.liveVenueSchedule = null;
+      this.scheduleViewMode = "weekly";
+      this.scheduleMenuOpen = false;
+      try {
+        const remote = await api.getVenueSchedule(venue.id);
+        if (Array.isArray(remote)) {
+          this.liveVenueSchedule = remote;
+        }
+      } catch (err) {
+        // Keep fallback schedule if offline
+      }
+    },
+
+    closeVenueSchedule() {
+      this.selectedVenue = null;
+      this.selectedVenueEvent = null;
+      this.liveVenueSchedule = null;
+      this.scheduleMenuOpen = false;
+    },
+
+    selectScheduleViewMode(mode) {
+      this.scheduleViewMode = mode;
+      this.scheduleMenuOpen = false;
+    },
+
+    prevDay() {
+      this.selectedDayIndex =
+        (this.selectedDayIndex - 1 + this.weekDays.length) % this.weekDays.length;
+    },
+
+    nextDay() {
+      this.selectedDayIndex = (this.selectedDayIndex + 1) % this.weekDays.length;
+    },
+
+    openDayFromWeekly(index) {
+      this.selectedDayIndex = index;
+      this.scheduleViewMode = "daily";
+    },
+
+    eventsForDay(dayKey) {
+      return this.selectedVenueEvents.filter((item) => item.day === dayKey);
+    },
+
+    typeLabel(type) {
+      if (type === "event") return "Event";
+      if (type === "exam") return "Exam";
+      return "Class";
+    },
+
+    eventBlockStyle(item) {
+      const hourHeight = 40;
+      const top = (item.startHour - 8) * hourHeight + 2;
+      const height = item.durationHours * hourHeight - 4;
+      const colors = {
+        class: "#D7E8FF",
+        event: "#FFE8C2",
+        exam: "#FFD9DB"
+      };
+      return {
+        top: `calc(${top} * var(--u))`,
+        height: `calc(${height} * var(--u))`,
+        backgroundColor: colors[item.type] || "#DFF5D8"
+      };
     }
   },
   // HTML UI OUTPUT: Search bar, Block dropdown pill, and venue cards with Available/Used status pills
   template: `
     <section class="lec-page">
-      <!-- Search Bar -->
+      <!-- Venue List & Check Availability Tabs -->
+      <template v-if="!selectedVenue">
+        <div class="ven-tabs" role="tablist" aria-label="Venue sections">
+          <button
+            type="button"
+            role="tab"
+            class="ven-tab-btn"
+            :class="{ active: activeTab === 'list' }"
+            :aria-selected="activeTab === 'list'"
+            @click="activeTab = 'list'"
+          >
+            Venues
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="ven-tab-btn"
+            :class="{ active: activeTab === 'availability' }"
+            :aria-selected="activeTab === 'availability'"
+            @click="activeTab = 'availability'"
+          >
+            Check Availability
+          </button>
+        </div>
+
+        <template v-if="activeTab === 'list'">
+          <!-- Search Bar -->
       <div class="lec-search-wrap">
         <input
           v-model="searchQuery"
@@ -141,12 +351,20 @@ window.TTMS.pages.shared.VenueListPage = {
 
       <!-- Venue Cards -->
       <div v-if="filteredVenues.length" class="ven-list">
-        <article v-for="venue in filteredVenues" :key="venue.id" class="ven-card">
-          <h2 class="ven-name">{{ venue.name }}</h2>
+        <article
+          v-for="venue in filteredVenues"
+          :key="venue.id"
+          class="ven-card ven-card-clickable"
+          role="button"
+          tabindex="0"
+          @click="openVenueSchedule(venue)"
+          @keydown.enter="openVenueSchedule(venue)"
+        >
+          <h2 class="ven-name">{{ venue.shortName || venue.name }}</h2>
+          <span class="ven-location">{{ venue.name }}</span>
+          <span class="ven-location">Code: {{ venue.id }}</span>
           <div class="ven-bottom-row">
-            <span class="ven-location">
-              Location: {{ venue.floor }}, {{ venue.block }}
-            </span>
+            <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
             <span
               class="ven-status-tag"
               :class="venue.available ? 'tag-available' : 'tag-used'"
@@ -164,6 +382,242 @@ window.TTMS.pages.shared.VenueListPage = {
           Show All Venues
         </button>
       </div>
+        </template>
+
+        <!-- Check Availability Tab -->
+        <div v-else class="ven-avail-wrap">
+          <div class="ven-avail-card">
+            <!-- Weeks Selection -->
+            <div class="ven-avail-section">
+              <h2 class="ven-avail-heading">1. Weeks Selection</h2>
+              <div class="ven-week-options">
+                <label class="ven-week-option" :class="{ active: availWeekType === 'lecture' }">
+                  <input type="radio" v-model="availWeekType" value="lecture" @change="availChecked = false" />
+                  <div>
+                    <span class="ven-week-title">Lecture Weeks</span>
+                    <span class="ven-week-sub">2026-10-11 &harr; 2027-01-23</span>
+                  </div>
+                </label>
+
+                <label class="ven-week-option" :class="{ active: availWeekType === 'current' }">
+                  <input type="radio" v-model="availWeekType" value="current" @change="availChecked = false" />
+                  <div>
+                    <span class="ven-week-title">Current Week</span>
+                    <span class="ven-week-sub">2026-11-29 &harr; 2026-12-05</span>
+                  </div>
+                </label>
+
+                <label class="ven-week-option" :class="{ active: availWeekType === 'custom' }">
+                  <input type="radio" v-model="availWeekType" value="custom" @change="availChecked = false" />
+                  <div>
+                    <span class="ven-week-title">User Input</span>
+                    <span class="ven-week-sub">Select custom date range</span>
+                  </div>
+                </label>
+              </div>
+
+              <div v-if="availWeekType === 'custom'" class="ven-custom-dates">
+                <input
+                  v-model="availCustomStart"
+                  type="date"
+                  class="ven-date-input"
+                  aria-label="Start date"
+                  @change="availChecked = false"
+                />
+                <span class="ven-date-sep">&harr;</span>
+                <input
+                  v-model="availCustomEnd"
+                  type="date"
+                  class="ven-date-input"
+                  aria-label="End date"
+                  @change="availChecked = false"
+                />
+              </div>
+            </div>
+
+            <!-- Day Selection -->
+            <div class="ven-avail-section">
+              <label for="ven-avail-day" class="ven-avail-heading">2. Day</label>
+              <select
+                id="ven-avail-day"
+                v-model="availDay"
+                class="login-input login-select"
+                @change="availChecked = false"
+              >
+                <option v-for="d in availDayOptions" :key="d.key" :value="d.key">
+                  {{ d.label }}
+                </option>
+              </select>
+            </div>
+
+            <!-- Time Slot Selection (Checkboxes) -->
+            <div class="ven-avail-section">
+              <div class="ven-avail-head-row">
+                <h2 class="ven-avail-heading">3. Time Slots</h2>
+                <button
+                  v-if="availSelectedSlots.length"
+                  type="button"
+                  class="ven-clear-slots"
+                  @click="availSelectedSlots = []; availChecked = false"
+                >
+                  Clear ({{ availSelectedSlots.length }})
+                </button>
+              </div>
+              <div class="ven-slot-grid">
+                <label
+                  v-for="slot in timeSlots"
+                  :key="slot.no"
+                  class="ven-slot-check"
+                  :class="{ active: availSelectedSlots.includes(slot.no) }"
+                >
+                  <input
+                    type="checkbox"
+                    :value="slot.no"
+                    v-model="availSelectedSlots"
+                    @change="availChecked = false"
+                  />
+                  <span class="ven-slot-time">{{ slot.label }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="login-submit-btn"
+            :disabled="!availSelectedSlots.length"
+            @click="checkVenueAvailability"
+          >
+            Check Available Venues
+          </button>
+
+          <!-- Availability Results -->
+          <div v-if="availChecked" class="ven-avail-results">
+            <div class="ven-avail-res-head">
+              <h3>Available Venues</h3>
+              <span class="lec-count">
+                {{ availableVenuesForSelection.length }} {{ availableVenuesForSelection.length === 1 ? 'venue' : 'venues' }}
+              </span>
+            </div>
+
+            <div v-if="availLoading" class="lec-empty">
+              <p>Checking live venue availability...</p>
+            </div>
+
+            <div v-else-if="availableVenuesForSelection.length" class="ven-list">
+              <article
+                v-for="venue in availableVenuesForSelection"
+                :key="venue.id"
+                class="ven-card ven-card-clickable"
+                role="button"
+                tabindex="0"
+                @click="openVenueSchedule(venue)"
+                @keydown.enter="openVenueSchedule(venue)"
+              >
+                <h2 class="ven-name">{{ venue.shortName || venue.name }}</h2>
+                <span class="ven-location">{{ venue.name }}</span>
+                <span class="ven-location">Code: {{ venue.id }}</span>
+                <div class="ven-bottom-row">
+                  <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
+                  <span class="ven-status-tag tag-available">Free</span>
+                </div>
+              </article>
+            </div>
+
+            <div v-else class="lec-empty">
+              <p>No venues are free for all selected time slots on this day.</p>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Venue Schedule View (Week View Only) -->
+      <template v-else>
+        <div class="ven-sched-info">
+          <div>
+            <h2 class="ven-sched-name">{{ selectedVenue.name }}</h2>
+            <p class="ven-sched-loc">{{ selectedVenue.floor }}, {{ selectedVenue.block }}</p>
+          </div>
+          <span
+            class="ven-status-tag"
+            :class="selectedVenue.available ? 'tag-available' : 'tag-used'"
+          >
+            {{ selectedVenue.available ? 'Available Now' : 'In Use Now' }}
+          </span>
+        </div>
+
+        <div class="ven-legend">
+          <span class="ven-legend-item"><i class="ven-dot dot-class"></i>Class</span>
+          <span class="ven-legend-item"><i class="ven-dot dot-event"></i>Event</span>
+          <span class="ven-legend-item"><i class="ven-dot dot-exam"></i>Exam</span>
+        </div>
+
+        <div class="tt-card">
+          <header class="tt-card-header">
+            <div class="tt-weekly-days-row">
+              <div></div>
+              <div
+                v-for="day in weekDays"
+                :key="day.key"
+                class="tt-week-day-btn"
+              >
+                <span>{{ day.short }}</span>
+                <span class="tt-week-day-num">{{ day.dateNum }}</span>
+              </div>
+            </div>
+          </header>
+
+          <div class="tt-grid-body">
+            <div class="tt-time-col" aria-hidden="true">
+              <div v-for="hour in hours" :key="hour" class="tt-time-slot">
+                {{ hour }}
+              </div>
+            </div>
+
+            <div class="tt-events-area">
+              <div class="tt-hour-lines" aria-hidden="true">
+                <div v-for="hour in hours" :key="hour" class="tt-hour-line"></div>
+              </div>
+
+              <!-- Weekly View Columns -->
+              <div class="tt-weekly-cols">
+                <div v-for="day in weekDays" :key="day.key" class="tt-weekly-col">
+                  <button
+                    v-for="item in eventsForDay(day.key)"
+                    :key="item.id"
+                    type="button"
+                    class="tt-week-event"
+                    :style="eventBlockStyle(item)"
+                    :title="item.title + ' • ' + (item.section || '')"
+                    @click="selectedVenueEvent = item"
+                  >
+                    <span class="tt-week-event-code">{{ item.code }}</span>
+                    <span class="tt-week-event-meta">{{ item.section || 'Class' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Class Detail Modal -->
+        <div v-if="selectedVenueEvent" class="notif-modal-backdrop" @click.self="selectedVenueEvent = null">
+          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
+            <div class="notif-modal-head">
+              <h2 class="notif-modal-title">{{ selectedVenueEvent.code }}</h2>
+              <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedVenueEvent = null">
+                &times;
+              </button>
+            </div>
+            <div class="ven-list" style="gap: calc(6 * var(--u));">
+              <p class="ven-name">{{ selectedVenueEvent.courseName || selectedVenueEvent.title }}</p>
+              <p class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
+              <p class="ven-location">Time: {{ selectedVenueEvent.startHour }}:00 - {{ selectedVenueEvent.startHour + selectedVenueEvent.durationHours }}:00</p>
+              <p class="ven-location">Room: {{ selectedVenue.id }}</p>
+            </div>
+          </div>
+        </div>
+      </template>
     </section>
   `
 };

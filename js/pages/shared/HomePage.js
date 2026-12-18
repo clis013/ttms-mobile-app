@@ -1,3 +1,6 @@
+import api from "../../services/api.js";
+import auth from "../../services/auth.js";
+
 /**
  * HomePage.js — FRONTEND VIEW (Options API: Role-Based Dashboard / Home Screen)
  * -----------------------------------------------------------------------------
@@ -8,7 +11,7 @@
  *     - Student & Lecturer: Upcoming Schedule cards for today
  *     - Admin: Attention/Alert list (clashes, unassigned sections, full capacity)
  */
-window.TTMS.pages.shared.HomePage = {
+export default {
   name: "HomePage",
   props: {
     currentRole: {
@@ -174,26 +177,19 @@ window.TTMS.pages.shared.HomePage = {
     quickButtons() {
       if (this.currentRole === "Admin") {
         return [
-          { id: "whats-new", label: "What's new", route: "announcement", icon: "megaphone" },
           { id: "timetable", label: "Timetable", route: "timetable", icon: "timetable" },
-          { id: "curriculum", label: "Curriculum", route: "curriculum", icon: "curriculum" },
-          { id: "clash", label: "Clash", route: null, icon: "clash" },
+          { id: "clash", label: "Clash", route: "analysis", params: { tab: "clash" }, icon: "clash" },
           { id: "lecturers", label: "Lecturers", route: "lecturers", icon: "lecturers" },
           { id: "students", label: "Students", route: "students", icon: "students" },
-          { id: "venues", label: "Venues", route: "venues", icon: "venues" },
-          { id: "events", label: "Events", route: "events", icon: "events" }
+          { id: "venues", label: "Venues", route: "venues", icon: "venues" }
         ];
       }
 
       return [
-        { id: "whats-new", label: "What's new", route: "announcement", icon: "megaphone" },
         { id: "timetable", label: "Timetable", route: "timetable", icon: "timetable" },
-        { id: "curriculum", label: "Curriculum", route: "curriculum", icon: "curriculum" },
-        { id: "clash", label: "Clash", route: null, icon: "clash" },
+        { id: "clash", label: "Clash", route: "analysis", params: { tab: "clash" }, icon: "clash" },
         { id: "lecturers", label: "Lecturers", route: "lecturers", icon: "lecturers" },
-        { id: "venues", label: "Venues", route: "venues", icon: "venues" },
-        { id: "events", label: "Events", route: "events", icon: "events" },
-        { id: "more", label: "More", route: "more", icon: "more" }
+        { id: "venues", label: "Venues", route: "venues", icon: "venues" }
       ];
     },
 
@@ -217,8 +213,7 @@ window.TTMS.pages.shared.HomePage = {
   methods: {
     // Loads announcements, Admin alerts, and today's class schedule from api.js
     async loadHomeData() {
-      const api = window.TTMS.services.api;
-      const session = window.TTMS.services.auth.getSession();
+      const session = auth.getSession();
 
       // CURRENT: Calls `api.getAnnouncements()`, `api.getAdminAlerts()`, and `api.getTimetable()`,
       //          falling back to sample arrays while `api.js` stubs return `null`.
@@ -273,68 +268,8 @@ window.TTMS.pages.shared.HomePage = {
    */
   template: `
     <div class="home-layout">
-      <!-- Primary Section: Announcement + Quick Actions -->
+      <!-- Primary Section: Quick Actions -->
       <div class="home-primary-col">
-        <!-- Announcement Section -->
-        <section aria-labelledby="home-announcement-heading">
-          <h2 id="home-announcement-heading" class="home-section-title">Announcement</h2>
-
-          <article class="announcement-card">
-            <div
-              class="announcement-banner"
-              role="button"
-              tabindex="0"
-              @click="go('announcement')"
-              @keydown.enter.prevent="go('announcement')"
-            >
-              <template v-if="currentAnnouncement.image">
-                <img
-                  :src="currentAnnouncement.image"
-                  :alt="currentAnnouncement.caption"
-                  class="announcement-banner-img"
-                />
-                <div class="announcement-banner-scrim"></div>
-              </template>
-
-              <div v-else class="announcement-banner-fallback">
-                <span class="announcement-badge">{{ currentAnnouncement.badge }}</span>
-                <h3 class="announcement-headline">{{ currentAnnouncement.headline }}</h3>
-                <p class="announcement-subtext">{{ currentAnnouncement.subtext }}</p>
-              </div>
-
-              <button
-                type="button"
-                class="announcement-arrow arrow-prev"
-                aria-label="Previous announcement"
-                @click.stop="prevSlide"
-              >
-                <svg viewBox="29 183 10 20" fill="none" aria-hidden="true">
-                  <path d="M36.7832 200.616L31.5332 192.866L36.7832 185.116" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="announcement-arrow arrow-next"
-                aria-label="Next announcement"
-                @click.stop="nextSlide"
-              >
-                <svg viewBox="363 183 10 20" fill="none" aria-hidden="true">
-                  <path d="M365.217 200.616L370.467 192.866L365.217 185.116" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="announcement-caption"
-              @click="go('announcement')"
-            >
-              {{ currentAnnouncement.caption }}
-            </button>
-          </article>
-        </section>
-
         <!-- Quick Buttons Section -->
         <section aria-label="Quick Actions">
           <div class="quick-grid">
