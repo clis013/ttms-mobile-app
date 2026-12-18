@@ -2,13 +2,18 @@ import api from "../../services/api.js";
 import auth from "../../services/auth.js";
 
 /**
- * TimetablePage.js — FRONTEND VIEW (Options API: Role-Based Class, Exam & Faculty Timetables)
+ * TimetablePage.js — FRONTEND VIEW (Options API: Personal & Faculty-Wide Timetables)
  * -----------------------------------------------------------------------------
- * Renders two distinct experiences depending on the active role:
- *  - Student & Lecturer: Personal "My Class" / "Exam" tabs with Daily/Weekly
- *    view switcher and proportional hour-by-hour grid blocks.
- *  - Admin: Two-step flow -> (1) Pick a Curriculum, then (2) Inspect all
- *    courses and sections side-by-side across the week (with Year filter).
+ * Renders two role-based timetable experiences connected to live TTMS APIs:
+ *  - Student & Lecturer (US003):
+ *      • "Your Schedule" header + burnt-amber Weekly/Daily dropdown pill (+ PDF export)
+ *      • Stacked dateNum / day headers (e.g. 14 Mon .. 18 Fri for 17/12 test week)
+ *      • Left 8:00–19:00 time column on warm ivory canvas + 5 separate white day strips
+ *      • Pastel class blocks showing Course Name, short Section (Sec XX), and Venue
+ *      • Tap any block -> centered Class Detail modal
+ *  - Admin (Faculty-Wide Timetable):
+ *      • Step 1: Select a Curriculum from live `api.getCurriculums()`
+ *      • Step 2: Inspect all sections across the 5-strip weekly grid with Year filter
  */
 export default {
   name: "TimetablePage",
@@ -20,18 +25,18 @@ export default {
   },
   data() {
     return {
-      // Student/Lecturer UI state: Class vs Exam tab, Daily vs Weekly grid, active day
-      activeTab: "class",
       viewMode: "weekly",
       menuOpen: false,
-      selectedDayIndex: 1, // Tuesday, 08 December
+      selectedDayIndex: api.getTodayWeekdayIndex(),
       selectedClassEvent: null,
+      loadingTimetable: false,
       errorMessage: "",
 
-      // Admin curriculum-wide timetable state (Step 1 selection + Step 2 filters)
+      // Admin curriculum-wide timetable state
       selectedAdminCurriculum: null,
       adminYearFilter: "ALL",
       adminYearMenuOpen: false,
+      adminLoading: false,
       selectedAdminEvent: null,
 
       hours: [
@@ -39,13 +44,7 @@ export default {
         "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
       ],
 
-      weekDays: [
-        { key: "mon", short: "Mon", dateNum: "07", fullLabel: "Monday, 07 December" },
-        { key: "tue", short: "Tue", dateNum: "08", fullLabel: "Tuesday, 08 December" },
-        { key: "wed", short: "Wed", dateNum: "09", fullLabel: "Wednesday, 09 December" },
-        { key: "thu", short: "Thu", dateNum: "10", fullLabel: "Thursday, 10 December" },
-        { key: "fri", short: "Fri", dateNum: "11", fullLabel: "Friday, 11 December" }
-      ],
+      weekDays: api.getCurrentWeekDays(),
 
       adminYearOptions: [
         { value: "ALL", label: "All Years" },
@@ -55,26 +54,16 @@ export default {
         { value: "Year 4", label: "Year 4" }
       ],
 
-      // TODO (TEAMMATE): Fallback sample timetables — replaced via api.getTimetable() below
+      // Offline demo fallback schedules (replaced automatically when live TTMS data loads)
       studentEvents: [
-        {
-          id: "stu-mon-1",
-          day: "mon",
-          startHour: 9,
-          durationHours: 2,
-          code: "SECJ1043",
-          title: "SECJ1043 Programming Technique",
-          section: "Section 02",
-          venue: "N28a BT2",
-          color: "#DFF5D8"
-        },
         {
           id: "stu-tue-1",
           day: "tue",
           startHour: 8,
           durationHours: 2,
-          code: "SECI1034",
-          title: "SECI1034 Discrete Structure",
+          code: "SECI1013",
+          title: "SECI1013 Discrete Structure",
+          courseName: "Discrete Structure",
           section: "Section 05",
           venue: "N28 BK3",
           color: "#D7E8FF"
@@ -85,43 +74,11 @@ export default {
           startHour: 11,
           durationHours: 2,
           code: "SECD2613",
-          title: "Data Structure & Algorithm",
+          title: "SECD2613 Data Structure & Algorithm",
+          courseName: "Data Structure & Algorithm",
           section: "Section 01",
           venue: "N28 BK6",
           color: "#F6D7FF"
-        },
-        {
-          id: "stu-wed-1",
-          day: "wed",
-          startHour: 10,
-          durationHours: 2,
-          code: "SECR1013",
-          title: "SECR1013 Digital Logic",
-          section: "Section 03",
-          venue: "N28 DK1",
-          color: "#FFE6C9"
-        },
-        {
-          id: "stu-thu-1",
-          day: "thu",
-          startHour: 14,
-          durationHours: 2,
-          code: "SECP1513",
-          title: "SECP1513 Technology & Info Sys",
-          section: "Section 01",
-          venue: "N28 BK4",
-          color: "#D7E8FF"
-        },
-        {
-          id: "stu-fri-1",
-          day: "fri",
-          startHour: 9,
-          durationHours: 2,
-          code: "SECI1034",
-          title: "SECI1034 Discrete Structure",
-          section: "Section 05",
-          venue: "N28 BK3",
-          color: "#FFF3C4"
         }
       ],
 
@@ -133,9 +90,10 @@ export default {
           durationHours: 2,
           code: "SECV3104",
           title: "SECV3104 Application Development",
-          section: "Section 01 (36 students)",
+          courseName: "Application Development",
+          section: "Section 01",
           venue: "N28 DK2",
-          color: "#FFE6C9"
+          color: "#D7E8FF"
         },
         {
           id: "lec-tue-1",
@@ -144,47 +102,26 @@ export default {
           durationHours: 2,
           code: "SECI1013",
           title: "SECI1013 Discrete Structure",
-          section: "Section 05 (38 students)",
+          courseName: "Discrete Structure",
+          section: "Section 05",
           venue: "N28 BK3",
-          color: "#D7E8FF"
-        },
-        {
-          id: "lec-tue-2",
-          day: "tue",
-          startHour: 14,
-          durationHours: 2,
-          code: "SECV3213",
-          title: "SECV3213 Computer Graphics",
-          section: "Section 02 (32 students)",
-          venue: "N28a BT1",
-          color: "#DFF5D8"
-        },
-        {
-          id: "lec-wed-1",
-          day: "wed",
-          startHour: 15,
-          durationHours: 2,
-          code: "SECV2113",
-          title: "SECV2113 Human Computer Interaction",
-          section: "Section 03 (35 students)",
-          venue: "Hyflex Room",
           color: "#F6D7FF"
         },
         {
           id: "lec-thu-1",
           day: "thu",
-          startHour: 9,
+          startHour: 14,
           durationHours: 2,
-          code: "SECV3104",
-          title: "SECV3104 Application Development",
-          section: "Section 02 (34 students)",
-          venue: "N28a BT2",
-          color: "#FFF3C4"
+          code: "SECV3213",
+          title: "SECV3213 Computer Graphics",
+          courseName: "Computer Graphics",
+          section: "Section 02",
+          venue: "N28a BT1",
+          color: "#DFF5D8"
         }
       ],
 
       adminCurriculums: [],
-
       adminCurriculumSchedules: {}
     };
   },
@@ -194,23 +131,21 @@ export default {
     },
 
     selectedDay() {
-      return this.weekDays[this.selectedDayIndex];
+      return this.weekDays[this.selectedDayIndex] || this.weekDays[0];
     },
 
     dailyEvents() {
       const dayKey = this.selectedDay.key;
-      return this.activeRoleEvents.filter((item) => item.day === dayKey);
+      return this.activeRoleEvents
+        .filter((item) => item.day === dayKey)
+        .slice()
+        .sort((a, b) => a.startHour - b.startHour);
     },
 
-    // Filters the chosen Admin curriculum's schedule by Year (or shows all years)
     adminEventsForCurriculum() {
       if (!this.selectedAdminCurriculum) return [];
       const code = this.selectedAdminCurriculum.code;
-      const baseList = this.adminCurriculumSchedules[code] || this.adminCurriculumSchedules.SECVH.map((item, idx) => ({
-        ...item,
-        id: `${code}-${idx}`,
-        code: `${code.slice(0, 4)}${item.code.slice(4)}`
-      }));
+      const baseList = this.adminCurriculumSchedules[code] || [];
       if (this.adminYearFilter === "ALL") return baseList;
       return baseList.filter((item) => item.year === this.adminYearFilter);
     }
@@ -219,32 +154,25 @@ export default {
     currentRole() {
       this.menuOpen = false;
       this.adminYearMenuOpen = false;
+      this.selectedClassEvent = null;
       this.selectedAdminEvent = null;
-      this.loadRoleTimetableData();
-    }
-  },
-  watch: {
-    currentRole() {
+      this.weekDays = api.getCurrentWeekDays();
+      this.selectedDayIndex = api.getTodayWeekdayIndex();
       this.loadRoleTimetableData();
     }
   },
   mounted() {
+    this.weekDays = api.getCurrentWeekDays();
+    this.selectedDayIndex = api.getTodayWeekdayIndex();
     this.loadRoleTimetableData();
   },
   methods: {
-    eventsForDay(dayKey) {
-      return this.activeRoleEvents.filter((item) => item.day === dayKey);
-    },
-
     /**
-     * Split overlapping classes on the same day into side-by-side lanes.
+     * Positions overlapping events on the same day into side-by-side lanes;
+     * single non-overlapping classes span 100% of the white column strip.
      */
-    adminEventsForDay(dayKey) {
-      const list = this.adminEventsForCurriculum
-        .filter((item) => item.day === dayKey)
-        .slice()
-        .sort((a, b) => a.startHour - b.startHour);
-
+    layoutDayLanes(rawList) {
+      const list = rawList.slice().sort((a, b) => a.startHour - b.startHour);
       const positioned = [];
       let cluster = [];
       let clusterEnd = -1;
@@ -274,36 +202,83 @@ export default {
       return positioned;
     },
 
-    // Converts a class's startHour & durationHours into exact vertical CSS coordinates
-    // (each 1-hour slot on the timetable grid is 49.5px tall in 402px design units)
-    eventBlockStyle(item) {
-      const topUnits = 9 + (item.startHour - 8) * 49.5;
-      const heightUnits = item.durationHours * 49.5 - 2;
+    eventsForDay(dayKey) {
+      return this.layoutDayLanes(
+        this.activeRoleEvents.filter((item) => item.day === dayKey)
+      );
+    },
+
+    adminEventsForDay(dayKey) {
+      return this.layoutDayLanes(
+        this.adminEventsForCurriculum.filter((item) => item.day === dayKey)
+      );
+    },
+
+    // Extracts clean course name without repeating the leading subject code
+    displayCourseName(item) {
+      if (item.courseName && item.courseName !== item.code) {
+        return item.courseName;
+      }
+      const raw = String(item.title || item.code || "").trim();
+      if (item.code && raw.toUpperCase().startsWith(String(item.code).toUpperCase())) {
+        const stripped = raw.slice(String(item.code).length).trim();
+        if (stripped) return stripped;
+      }
+      return raw;
+    },
+
+    // Formats "Section 05" -> "Sec 05" to fit cleanly inside weekly column blocks
+    displayShortSection(item) {
+      const raw = String(item.section || "").trim();
+      if (!raw) return "";
+      return raw.replace(/^Section\s+/i, "Sec ").replace(/\s*\(.*\)$/, "");
+    },
+
+    // Max lines for the course title inside a weekly block based on hour height
+    courseTitleClampStyle(item) {
+      const dur = Number(item.durationHours) || 1;
+      const maxLines = dur >= 3 ? 4 : dur >= 2 ? 3 : 1;
       return {
-        top: `calc(${topUnits} * var(--u))`,
-        height: `calc(${heightUnits} * var(--u))`,
-        backgroundColor: item.color
+        WebkitLineClamp: String(maxLines),
+        lineClamp: String(maxLines)
       };
     },
 
-    // Extends `eventBlockStyle` so overlapping Admin classes share horizontal width
-    adminEventBlockStyle(item) {
-      const base = this.eventBlockStyle(item);
+    // Vertical & horizontal CSS positioning (49.8u per hour across 12 hours = 597.6u)
+    stripBlockStyle(item) {
+      const slotH = 49.8;
+      const topUnits = 3.5 + (item.startHour - 8) * slotH;
+      const heightUnits = item.durationHours * slotH - 5;
+      const base = {
+        top: `calc(${topUnits} * var(--u))`,
+        height: `calc(${heightUnits} * var(--u))`,
+        backgroundColor: item.color || "#D7E8FF"
+      };
       const total = item.totalLanes || 1;
       const lane = item.laneIndex || 0;
-      if (total === 1) {
+      if (total <= 1) {
         return base;
       }
       const pct = 100 / total;
       return {
         ...base,
-        left: `calc(${lane * pct}% + 1.5 * var(--u))`,
+        left: `calc(${lane * pct}% + 1 * var(--u))`,
         right: "auto",
-        width: `calc(${pct}% - 3 * var(--u))`
+        width: `calc(${pct}% - 2 * var(--u))`
       };
     },
 
-    // Day stepper & view mode controls for Student/Lecturer
+    dailyBlockStyle(item) {
+      const slotH = 49.8;
+      const topUnits = 3.5 + (item.startHour - 8) * slotH;
+      const heightUnits = item.durationHours * slotH - 5;
+      return {
+        top: `calc(${topUnits} * var(--u))`,
+        height: `calc(${heightUnits} * var(--u))`,
+        backgroundColor: item.color || "#D7E8FF"
+      };
+    },
+
     prevDay() {
       this.selectedDayIndex = (this.selectedDayIndex - 1 + this.weekDays.length) % this.weekDays.length;
     },
@@ -322,13 +297,10 @@ export default {
       this.viewMode = "daily";
     },
 
-    // Fetches timetable data appropriate for the current role from api.js
     async loadRoleTimetableData() {
       const session = auth.getSession();
 
       if (this.currentRole === "Admin") {
-        // CURRENT: Loads fallback `adminCurriculums` unless `api.getCurriculums()` returns live data.
-        // WHAT TO CHANGE (SinQi & ZhiHui): Implement `api.getCurriculums()` using `?entity=kurikulum` (cached).
         const remoteCurrs = await api.getCurriculums();
         if (Array.isArray(remoteCurrs) && remoteCurrs.length > 0) {
           this.adminCurriculums = remoteCurrs;
@@ -336,21 +308,23 @@ export default {
         return;
       }
 
-      // CURRENT: Displays sample `studentEvents` / `lecturerEvents` and an Exam placeholder tab.
-      // WHAT TO CHANGE (SinQi):
-      //   1. Implement `api.getTimetable(role, userId)` using `pelajar_subjek` / `pensyarah_subjek` -> `jadual_subjek`.
-      //   2. Implement `api.getExamTimetable()` using `api.localDbUrl` (TTMS has no exam endpoint)
-      //      and replace the `.tt-exam-placeholder` block in the template below with searchable exam cards.
       this.errorMessage = "";
+      this.loadingTimetable = true;
       try {
-        const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
+        const userId =
+          this.currentRole === "Lecturer"
+            ? session.staffNo || session.username
+            : session.username;
+        if (!userId) return;
         const remoteTt = await api.getTimetable(this.currentRole, userId);
-        if (Array.isArray(remoteTt)) {
+        if (Array.isArray(remoteTt) && (remoteTt.length > 0 || session.role === this.currentRole)) {
           if (this.currentRole === "Lecturer") this.lecturerEvents = remoteTt;
           else this.studentEvents = remoteTt;
         }
       } catch (err) {
-        this.errorMessage = "Unable to connect to the TTMS web data service. Showing offline timetable.";
+        this.errorMessage = "Unable to connect to the TTMS web data service.";
+      } finally {
+        this.loadingTimetable = false;
       }
     },
 
@@ -369,27 +343,27 @@ export default {
     },
 
     downloadTimetablePdf() {
+      this.menuOpen = false;
       window.print();
     },
 
-    // Admin Step 1 -> Step 2: opens the selected curriculum and loads its weekly grid
     async openAdminCurriculum(curr) {
       this.selectedAdminCurriculum = curr;
       this.adminYearFilter = "ALL";
       this.selectedAdminEvent = null;
-
-      // CURRENT: Uses fallback `adminCurriculumSchedules` when `api.getCurriculumWeeklyTimetable()` returns null.
-      // WHAT TO CHANGE (SinQi / ZhiHui): Implement `api.getCurriculumWeeklyTimetable(code, semKey)` in `api.js`
-      // using `kurikulum_subjek`, `subjek_seksyen`, `jadual_subjek`, and `jadual_ruang`.
-      const sem = await api.getActiveSessionSemester();
-      const semKey = sem ? `${sem.sesi}-${sem.semester}` : "2026/2027-1";
-      const remoteWeekly = await api.getCurriculumWeeklyTimetable(curr.code, semKey);
-      if (remoteWeekly) {
-        this.adminCurriculumSchedules[curr.code] = remoteWeekly;
+      this.adminLoading = true;
+      try {
+        const sem = await api.getActiveSessionSemester();
+        const semKey = sem ? `${sem.sesi}-${sem.semester}` : "2026/2027-1";
+        const remoteWeekly = await api.getCurriculumWeeklyTimetable(curr.code, semKey);
+        if (Array.isArray(remoteWeekly)) {
+          this.adminCurriculumSchedules[curr.code] = remoteWeekly;
+        }
+      } finally {
+        this.adminLoading = false;
       }
     },
 
-    // Admin Step 2 -> Step 1: goes back to the curriculum picker list
     backToCurriculumSelect() {
       this.selectedAdminCurriculum = null;
       this.adminYearMenuOpen = false;
@@ -402,22 +376,14 @@ export default {
       this.selectedAdminEvent = null;
     }
   },
-  /*
-   * TEMPLATE — HTML OUTPUT:
-   * - Top branch (`v-if="currentRole === 'Admin'"`): Curriculum picker list OR
-   *   multi-lane faculty-wide Weekly timetable grid with a Year filter.
-   * - Bottom branch (`v-else`): Student/Lecturer My Class / Exam tabs with Daily
-   *   day-card view and Weekly overview grid.
-   */
   template: `
-    <!-- ADMIN TIMETABLE: Step 1 (Select Curriculum) -> Step 2 (Faculty-Wide Weekly View) -->
-    <section v-if="currentRole === 'Admin'" class="tt-page">
-      <div v-if="!selectedAdminCurriculum" class="adm-tt-select-page">
+    <!-- ADMIN TIMETABLE: Step 1 (Select Curriculum) -> Step 2 (Faculty-Wide Weekly Strip Grid) -->
+    <section v-if="currentRole === 'Admin'" class="tt-strip-page">
+      <div v-if="!selectedAdminCurriculum" class="adm-tt-select-page tt-admin-pad">
         <div class="curr-top-row">
           <span class="curr-code-pill">Faculty Wide</span>
-          <span class="curr-year-pill" style="cursor: default;">Sem 1, 26/27</span>
+          <span class="tt-mode-pill" style="cursor: default;">Sem 1, 26/27</span>
         </div>
-
 
         <div class="curr-list">
           <button
@@ -441,7 +407,7 @@ export default {
       </div>
 
       <div v-else>
-        <div class="adm-tt-bar">
+        <div class="tt-sched-topbar">
           <div class="adm-tt-bar-left">
             <button type="button" class="adm-tt-back-pill" @click="backToCurriculumSelect">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -452,17 +418,17 @@ export default {
             <span class="adm-tt-curr-badge">{{ selectedAdminCurriculum.code }}</span>
           </div>
 
-          <div class="curr-year-wrap">
+          <div class="tt-mode-wrap">
             <button
               type="button"
-              class="curr-year-pill"
+              class="tt-mode-pill"
               aria-haspopup="listbox"
               :aria-expanded="adminYearMenuOpen"
               @click="adminYearMenuOpen = !adminYearMenuOpen"
             >
               <span>{{ adminYearFilter === 'ALL' ? 'All Years' : adminYearFilter }}</span>
               <svg :class="{ open: adminYearMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-                <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
 
@@ -483,128 +449,92 @@ export default {
           </div>
         </div>
 
-        <div class="tt-card">
-          <header class="tt-card-header">
-            <div class="tt-weekly-days-row">
-              <div></div>
-              <div
-                v-for="day in weekDays"
-                :key="day.key"
-                class="tt-week-day-btn"
-                style="cursor: default;"
-              >
-                <span>{{ day.short }}</span>
-                <span class="tt-week-day-num">{{ day.dateNum }}</span>
-              </div>
+        <p v-if="adminLoading" class="tt-loading-hint">Loading {{ selectedAdminCurriculum.code }} schedule...</p>
+
+        <!-- Stacked Date Number + Day Short Name Header -->
+        <div class="tt-strip-head-row">
+          <div class="tt-strip-head-spacer" aria-hidden="true"></div>
+          <div class="tt-strip-days-grid">
+            <div v-for="day in weekDays" :key="day.key" class="tt-strip-day-label">
+              <span class="tt-strip-day-num">{{ day.dateNum }}</span>
+              <span class="tt-strip-day-name">{{ day.short }}</span>
             </div>
-          </header>
+          </div>
+        </div>
 
-          <div class="tt-grid-body">
-            <div class="tt-time-col" aria-hidden="true">
-              <div v-for="hour in hours" :key="hour" class="tt-time-slot">
-                {{ hour }}
-              </div>
-            </div>
-
-            <div class="tt-events-area">
-              <div class="tt-hour-lines" aria-hidden="true">
-                <div v-for="hour in hours" :key="hour" class="tt-hour-line"></div>
-              </div>
-
-              <div class="tt-weekly-cols">
-                <div v-for="day in weekDays" :key="day.key" class="tt-weekly-col">
-                  <button
-                    v-for="item in adminEventsForDay(day.key)"
-                    :key="item.id"
-                    type="button"
-                    class="tt-week-event"
-                    :class="{ 'tt-event-split': item.totalLanes > 1 }"
-                    :style="adminEventBlockStyle(item)"
-                    :title="item.title + ' • ' + item.section + ' • ' + item.venue"
-                    @click="selectedAdminEvent = item"
-                  >
-                    <span class="tt-week-event-code">{{ item.code }}</span>
-                    <span class="tt-week-event-meta">{{ item.section }}</span>
-                    <span class="tt-week-event-meta">{{ item.venue }}</span>
-                  </button>
-                </div>
-              </div>
+        <!-- Time Column + 5 White Vertical Day Strips -->
+        <div class="tt-strip-grid">
+          <div class="tt-strip-time-col" aria-hidden="true">
+            <div v-for="hour in hours" :key="hour" class="tt-strip-time-slot">
+              {{ hour }}
             </div>
           </div>
 
-          <div v-if="selectedAdminEvent" class="adm-tt-detail-bar">
-            <div class="adm-tt-detail-info">
-              <p class="adm-tt-detail-title">
-                {{ selectedAdminEvent.title }} ({{ selectedAdminEvent.section }})
-              </p>
-              <p class="adm-tt-detail-sub">
-                {{ selectedAdminEvent.year }} • {{ selectedAdminEvent.lecturer }} • {{ selectedAdminEvent.venue }}
-              </p>
+          <div class="tt-strip-cols-grid">
+            <div v-for="day in weekDays" :key="day.key" class="tt-strip-col">
+              <button
+                v-for="item in adminEventsForDay(day.key)"
+                :key="item.id"
+                type="button"
+                class="tt-strip-block"
+                :class="{ 'tt-strip-block-split': item.totalLanes > 1 }"
+                :style="stripBlockStyle(item)"
+                :title="item.title + ' • ' + item.section + ' • ' + item.venue"
+                @click="selectedAdminEvent = item"
+              >
+                <span class="tt-strip-block-title" :style="courseTitleClampStyle(item)">
+                  {{ item.totalLanes > 1 ? item.code : displayCourseName(item) }}
+                </span>
+                <span class="tt-strip-block-sub">{{ item.section }}</span>
+                <span v-if="item.totalLanes <= 2" class="tt-strip-block-sub">{{ item.venue }}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              class="adm-tt-detail-close"
-              aria-label="Close course details"
-              @click="selectedAdminEvent = null"
-            >
-              &times;
-            </button>
+          </div>
+        </div>
+
+        <!-- Admin Course Block Detail Modal -->
+        <div v-if="selectedAdminEvent" class="notif-modal-backdrop" @click.self="selectedAdminEvent = null">
+          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Course Schedule Details">
+            <div class="notif-modal-head">
+              <h2 class="notif-modal-title">{{ selectedAdminEvent.code }}</h2>
+              <button type="button" class="notif-close-btn" aria-label="Close course details" @click="selectedAdminEvent = null">
+                &times;
+              </button>
+            </div>
+            <div class="ven-list" style="gap: calc(6 * var(--u));">
+              <p class="ven-name">{{ displayCourseName(selectedAdminEvent) }}</p>
+              <p class="ven-location">Curriculum / Year: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || '-' }}</p>
+              <p class="ven-location">Sections: {{ selectedAdminEvent.section }}</p>
+              <p class="ven-location">Lecturer: {{ selectedAdminEvent.lecturer || 'Faculty Lecturer' }}</p>
+              <p class="ven-location">Time: {{ formatSlotTime(selectedAdminEvent) }}</p>
+              <p class="ven-location">Venue: {{ selectedAdminEvent.venue }}</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- STUDENT & LECTURER TIMETABLE -->
-    <section v-else class="tt-page">
-      <!-- Top Row: Folder Tabs + Daily/Weekly Dropdown -->
-      <div class="tt-top-bar">
-        <div class="tt-tabs" role="tablist" aria-label="Timetable Tabs">
-          <button
-            type="button"
-            role="tab"
-            class="tt-tab tt-tab-class"
-            :class="{ active: activeTab === 'class' }"
-            :aria-selected="activeTab === 'class'"
-            @click="activeTab = 'class'"
-          >
-            My Class
-          </button>
-        </div>
+    <!-- STUDENT & LECTURER PERSONAL TIMETABLE (US003) -->
+    <section v-else class="tt-strip-page">
+      <!-- Top Bar: "Your Schedule" + Burnt-Amber Weekly/Daily Pill -->
+      <div class="tt-sched-topbar">
+        <h1 class="tt-sched-heading">Your Schedule</h1>
 
-        <div v-if="activeTab === 'class'" class="tt-view-control" style="display: flex; align-items: center; gap: calc(8 * var(--u));">
-          <button
-            v-if="viewMode === 'weekly'"
-            type="button"
-            class="tt-view-pill"
-            aria-label="Download Weekly Timetable PDF"
-            @click="downloadTimetablePdf"
-          >
-            <span>PDF</span>
-          </button>
+        <div class="tt-mode-wrap">
           <button
             type="button"
-            class="tt-view-pill"
+            class="tt-mode-pill"
             aria-haspopup="listbox"
             :aria-expanded="menuOpen"
             @click="menuOpen = !menuOpen"
           >
             <span>{{ viewMode === 'daily' ? 'Daily' : 'Weekly' }}</span>
             <svg :class="{ open: menuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-              <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
 
           <div v-if="menuOpen" class="tt-view-menu" role="listbox" aria-label="Timetable View">
-            <button
-              type="button"
-              role="option"
-              class="tt-view-option"
-              :class="{ active: viewMode === 'daily' }"
-              :aria-selected="viewMode === 'daily'"
-              @click="selectViewMode('daily')"
-            >
-              Daily
-            </button>
             <button
               type="button"
               role="option"
@@ -615,109 +545,130 @@ export default {
             >
               Weekly
             </button>
+            <button
+              type="button"
+              role="option"
+              class="tt-view-option"
+              :class="{ active: viewMode === 'daily' }"
+              :aria-selected="viewMode === 'daily'"
+              @click="selectViewMode('daily')"
+            >
+              Daily
+            </button>
+            <div class="tt-menu-divider" aria-hidden="true"></div>
+            <button
+              type="button"
+              class="tt-view-option"
+              @click="downloadTimetablePdf"
+            >
+              Download PDF
+            </button>
           </div>
         </div>
       </div>
 
       <!-- Exception Flow Error Banner -->
-      <p v-if="errorMessage" class="login-error" style="margin-bottom: calc(10 * var(--u));">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="login-error tt-error-msg">{{ errorMessage }}</p>
 
-      <!-- Main Timetable Card -->
-      <div class="tt-card">
-        <template v-if="true">
-          <!-- Card Header: Daily or Weekly -->
-          <header class="tt-card-header">
-            <div v-if="viewMode === 'daily'" class="tt-daily-header-row">
-              <h2 class="tt-date-title">{{ selectedDay.fullLabel }}</h2>
-              <div class="tt-day-nav">
-                <button type="button" class="tt-day-nav-btn" aria-label="Previous day" @click="prevDay">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 18 9 12 15 6"></polyline>
-                  </svg>
-                </button>
-                <button type="button" class="tt-day-nav-btn" aria-label="Next day" @click="nextDay">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="9 18 15 12 9 6"></polyline>
-                  </svg>
-                </button>
-              </div>
-            </div>
+      <!-- WEEKLY VIEW: Stacked Date Headers + 5 White Vertical Day Strips -->
+      <template v-if="viewMode === 'weekly'">
+        <div class="tt-strip-head-row">
+          <div class="tt-strip-head-spacer" aria-hidden="true"></div>
+          <div class="tt-strip-days-grid">
+            <button
+              v-for="(day, idx) in weekDays"
+              :key="day.key"
+              type="button"
+              class="tt-strip-day-btn"
+              :class="{ today: day.isToday }"
+              :title="'Open ' + day.fullLabel"
+              @click="openDayFromWeekly(idx)"
+            >
+              <span class="tt-strip-day-num">{{ day.dateNum }}</span>
+              <span class="tt-strip-day-name">{{ day.short }}</span>
+            </button>
+          </div>
+        </div>
 
-            <div v-else>
-              <div class="tt-weekly-days-row">
-                <div></div>
-                <button
-                  v-for="(day, idx) in weekDays"
-                  :key="day.key"
-                  type="button"
-                  class="tt-week-day-btn"
-                  :class="{ active: idx === selectedDayIndex }"
-                  @click="openDayFromWeekly(idx)"
-                >
-                  <span>{{ day.short }}</span>
-                  <span class="tt-week-day-num">{{ day.dateNum }}</span>
-                </button>
-              </div>
-            </div>
-          </header>
-
-          <!-- Calendar Grid -->
-          <div class="tt-grid-body">
-            <div class="tt-time-col" aria-hidden="true">
-              <div v-for="hour in hours" :key="hour" class="tt-time-slot">
-                {{ hour }}
-              </div>
-            </div>
-
-            <div class="tt-events-area">
-              <div class="tt-hour-lines" aria-hidden="true">
-                <div v-for="hour in hours" :key="hour" class="tt-hour-line"></div>
-              </div>
-
-              <!-- Daily View Blocks -->
-              <div v-if="viewMode === 'daily'" class="tt-daily-events">
-                <article
-                  v-for="item in dailyEvents"
-                  :key="item.id"
-                  class="tt-event-block"
-                  style="cursor: pointer;"
-                  :style="eventBlockStyle(item)"
-                  @click="openClassDetail(item)"
-                >
-                  <h3 class="tt-event-title">{{ item.title }}</h3>
-                  <p class="tt-event-meta">{{ item.section }}</p>
-                  <p class="tt-event-meta">{{ item.venue }}</p>
-                </article>
-
-                <div v-if="!dailyEvents.length" class="tt-empty-day">
-                  No class scheduled for the selected period.
-                </div>
-              </div>
-
-              <!-- Weekly View Columns -->
-              <div v-else class="tt-weekly-cols">
-                <div v-for="(day, idx) in weekDays" :key="day.key" class="tt-weekly-col">
-                  <button
-                    v-for="item in eventsForDay(day.key)"
-                    :key="item.id"
-                    type="button"
-                    class="tt-week-event"
-                    :style="eventBlockStyle(item)"
-                    :title="item.title + ' • ' + item.section + ' • ' + item.venue"
-                    @click="openClassDetail(item)"
-                  >
-                    <span class="tt-week-event-code">{{ item.code }}</span>
-                    <span class="tt-week-event-meta">{{ item.section }}</span>
-                    <span class="tt-week-event-meta">{{ item.venue }}</span>
-                  </button>
-                </div>
-              </div>
+        <div class="tt-strip-grid">
+          <div class="tt-strip-time-col" aria-hidden="true">
+            <div v-for="hour in hours" :key="hour" class="tt-strip-time-slot">
+              {{ hour }}
             </div>
           </div>
-        </template>
-      </div>
 
-      <!-- Alternative Flow 1: Detailed Class Information Card Modal -->
+          <div class="tt-strip-cols-grid">
+            <div v-for="day in weekDays" :key="day.key" class="tt-strip-col">
+              <button
+                v-for="item in eventsForDay(day.key)"
+                :key="item.id"
+                type="button"
+                class="tt-strip-block"
+                :class="{ 'tt-strip-block-split': item.totalLanes > 1 }"
+                :style="stripBlockStyle(item)"
+                :title="item.title + ' • ' + item.section + ' • ' + item.venue"
+                @click="openClassDetail(item)"
+              >
+                <span class="tt-strip-block-title" :style="courseTitleClampStyle(item)">
+                  {{ displayCourseName(item) }}
+                </span>
+                <span class="tt-strip-block-sub">{{ displayShortSection(item) }}</span>
+                <span class="tt-strip-block-sub">{{ item.venue }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- DAILY VIEW (US003 Alternative Flow 2 & 4) -->
+      <template v-else>
+        <div class="tt-daily-bar">
+          <h2 class="tt-daily-date">{{ selectedDay.fullLabel }}</h2>
+          <div class="tt-day-nav">
+            <button type="button" class="tt-day-nav-btn" aria-label="Previous day" @click="prevDay">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="tt-day-nav-btn" aria-label="Next day" @click="nextDay">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="tt-strip-grid">
+          <div class="tt-strip-time-col" aria-hidden="true">
+            <div v-for="hour in hours" :key="hour" class="tt-strip-time-slot">
+              {{ hour }}
+            </div>
+          </div>
+
+          <div class="tt-daily-strip">
+            <article
+              v-for="item in dailyEvents"
+              :key="item.id"
+              class="tt-daily-block"
+              :style="dailyBlockStyle(item)"
+              role="button"
+              tabindex="0"
+              @click="openClassDetail(item)"
+              @keydown.enter.prevent="openClassDetail(item)"
+            >
+              <h3 class="tt-daily-block-title">{{ item.code ? (item.code + ' ' + displayCourseName(item)) : displayCourseName(item) }}</h3>
+              <p class="tt-daily-block-meta">{{ item.section }} • {{ formatSlotTime(item) }}</p>
+              <p class="tt-daily-block-meta">{{ item.venue }}</p>
+            </article>
+
+            <div v-if="!dailyEvents.length" class="tt-empty-day">
+              No class scheduled for the selected period.
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- US003 Alternative Flow 1: Centered Detailed Class Information Modal -->
       <div v-if="selectedClassEvent" class="notif-modal-backdrop" @click.self="closeClassDetail">
         <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
           <div class="notif-modal-head">
@@ -727,7 +678,8 @@ export default {
             </button>
           </div>
           <div class="ven-list" style="gap: calc(6 * var(--u));">
-            <p class="ven-name">{{ selectedClassEvent.courseName || selectedClassEvent.title }}</p>
+            <p class="ven-name">{{ displayCourseName(selectedClassEvent) }}</p>
+            <p class="ven-location">Course Code: {{ selectedClassEvent.code }}</p>
             <p class="ven-location">Section: {{ selectedClassEvent.section }}</p>
             <p class="ven-location">Lecturer: {{ selectedClassEvent.lecturer || 'Faculty Lecturer' }}</p>
             <p class="ven-location">Time: {{ formatSlotTime(selectedClassEvent) }}</p>
