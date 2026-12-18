@@ -5,7 +5,6 @@ import auth from "../../services/auth.js";
  * HomePage.js — FRONTEND VIEW (Options API: Role-Based Dashboard / Home Screen)
  * -----------------------------------------------------------------------------
  * Displays:
- *  1. Announcement Carousel (clickable banner leading to AnnouncementPage)
  *  2. Quick Action Grid (buttons change based on Student/Lecturer vs Admin)
  *  3. Right/Bottom Panel:
  *     - Student & Lecturer: Upcoming Schedule cards for today
@@ -22,28 +21,6 @@ export default {
   emits: ["navigate"],
   data() {
     return {
-      // Index of the currently visible slide in the announcement banner carousel
-      activeSlide: 0,
-
-      // TODO (TEAMMATE): Fallback sample data — replaced via api.getAnnouncements() in loadHomeData()
-      announcements: [
-        {
-          id: "ann-1",
-          image: "assets/announcement-banner.png",
-          badge: "SEMESTER I, 2026/2027",
-          headline: "Important Dates for Course Registration",
-          subtext: "Full-Time Bachelor's Degree Programme",
-          caption: "Course Registration is open now !"
-        },
-        {
-          id: "ann-2",
-          image: null,
-          badge: "ACADEMIC NOTICE",
-          headline: "Final Examination Slip Available",
-          subtext: "Check your exam timetable and venue before week 15",
-          caption: "View updated examination schedule now"
-        }
-      ],
 
       // TODO (TEAMMATE): Fallback sample schedules — replaced via api.getTimetable() in loadHomeData()
       studentSchedules: [
@@ -193,11 +170,6 @@ export default {
       ];
     },
 
-    // Currently visible announcement object
-    currentAnnouncement() {
-      return this.announcements[this.activeSlide];
-    },
-
     // Chooses Lecturer or Student upcoming classes (Admin sees alerts instead)
     activeSchedules() {
       return this.currentRole === "Lecturer" ? this.lecturerSchedules : this.studentSchedules;
@@ -224,12 +196,10 @@ export default {
       //            and wire the "Clash" quick button (`route: "analysis"`) to jump to Clash Detection.
       //   - Team : Implement `api.getAnnouncements()` using `api.localDbUrl` (TTMS has no announcement API).
       const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
-      const [remoteAnn, remoteAlerts, remoteSchedule] = await Promise.all([
-        api.getAnnouncements(),
+      const [remoteAlerts, remoteSchedule] = await Promise.all([
         this.currentRole === "Admin" ? api.getAdminAlerts() : Promise.resolve(null),
         this.currentRole !== "Admin" ? api.getTimetable(this.currentRole, userId) : Promise.resolve(null)
       ]);
-      if (remoteAnn) this.announcements = remoteAnn;
       if (remoteAlerts) this.adminAlerts = remoteAlerts;
       if (remoteSchedule) {
         // Map weekly timetable slots -> today's upcoming card shape: { id, startTime, endTime, course, section, venue }
@@ -246,15 +216,7 @@ export default {
       }
     },
 
-    // Carousel navigation + quick-button page navigation helpers
-    prevSlide() {
-      this.activeSlide = (this.activeSlide - 1 + this.announcements.length) % this.announcements.length;
-    },
-
-    nextSlide() {
-      this.activeSlide = (this.activeSlide + 1) % this.announcements.length;
-    },
-
+    // Quick-button page navigation helper
     go(route) {
       if (!route) return;
       this.$emit("navigate", { name: route });

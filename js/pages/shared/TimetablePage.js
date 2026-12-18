@@ -185,23 +185,7 @@ export default {
 
       adminCurriculums: [],
 
-      // TODO (TEAMMATE): Fallback Admin curriculum weekly timetable — replaced via api.getCurriculumWeeklyTimetable()
-      adminCurriculumSchedules: {
-        SECVH: [
-          { id: "a1", day: "mon", startHour: 8, durationHours: 2, year: "Year 1", code: "SECR1013", title: "SECR1013 Digital Logic", section: "Sec 01", lecturer: "Dr. Nurul Huda", venue: "N28 DK1", color: "#D7E8FF" },
-          { id: "a2", day: "mon", startHour: 8, durationHours: 2, year: "Year 2", code: "SECD2523", title: "SECD2523 Database", section: "Sec 02", lecturer: "Dr. Daniel Tan", venue: "N28 BK4", color: "#DFF5D8" },
-          { id: "a3", day: "mon", startHour: 11, durationHours: 2, year: "Year 3", code: "SECV3104", title: "SECV3104 App Development", section: "Sec 01", lecturer: "Dr. Ahmad Razali", venue: "N28 DK2", color: "#FFE6C9" },
-          { id: "a4", day: "tue", startHour: 8, durationHours: 2, year: "Year 1", code: "SECI1013", title: "SECI1013 Discrete Structure", section: "Sec 05", lecturer: "Dr. Siti Aminah", venue: "N28 BK3", color: "#F6D7FF" },
-          { id: "a5", day: "tue", startHour: 10, durationHours: 2, year: "Year 1", code: "SECI1013", title: "SECI1013 Discrete Structure", section: "Sec 02", lecturer: "Dr. Siti Aminah", venue: "N28 BK5", color: "#FFF3C4" },
-          { id: "a6", day: "tue", startHour: 10, durationHours: 2, year: "Year 2", code: "SECV2113", title: "SECV2113 HCI", section: "Sec 01", lecturer: "Dr. Ahmad Razali", venue: "Hyflex Room", color: "#D7E8FF" },
-          { id: "a7", day: "tue", startHour: 14, durationHours: 2, year: "Year 3", code: "SECV3213", title: "SECV3213 Computer Graphics", section: "Sec 02", lecturer: "Dr. Ahmad Razali", venue: "N28a BT1", color: "#DFF5D8" },
-          { id: "a8", day: "wed", startHour: 9, durationHours: 2, year: "Year 1", code: "SECJ1013", title: "SECJ1013 Programming Tech I", section: "Sec 03", lecturer: "Dr. Mohd Farhan", venue: "N28a BT2", color: "#FFE6C9" },
-          { id: "a9", day: "wed", startHour: 14, durationHours: 2, year: "Year 3", code: "SECV3223", title: "SECV3223 Multimedia Proc", section: "Sec 01", lecturer: "Dr. Aisyah Rahman", venue: "N28 BK2", color: "#F6D7FF" },
-          { id: "a10", day: "thu", startHour: 10, durationHours: 2, year: "Year 2", code: "SECJ2013", title: "SECJ2013 Data Structures", section: "Sec 01", lecturer: "Dr. Mohd Farhan", venue: "N28 BK6", color: "#D7E8FF" },
-          { id: "a11", day: "thu", startHour: 10, durationHours: 2, year: "Year 4", code: "SECV4213", title: "SECV4213 Virtual Reality", section: "Sec 01", lecturer: "Dr. Ahmad Razali", venue: "Graphics Studio 1", color: "#FFF3C4" },
-          { id: "a12", day: "fri", startHour: 9, durationHours: 2, year: "Year 1", code: "SECP1513", title: "SECP1513 Tech & Info Sys", section: "Sec 01", lecturer: "Dr. Daniel Tan", venue: "N28 BK4", color: "#DFF5D8" }
-        ]
-      }
+      adminCurriculumSchedules: {}
     };
   },
   computed: {
