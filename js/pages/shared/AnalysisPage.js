@@ -1,14 +1,15 @@
 import api from "../../services/api.js";
+import auth from "../../services/auth.js";
 
 /**
  * AnalysisPage.js — FRONTEND VIEW (Options API: Timetable, Workload & Clash Analysis)
  * -----------------------------------------------------------------------------
  * Role-specific inner tabs:
- *   - Student  : Timetable | Clash
- *   - Lecturer : Workload  | Timetable | Clash
- *   - Admin    : Student   | Course    | Clash
- * Uses Google Charts API (`corechart`) with an automatic CSS bar/donut fallback
- * when offline. Calls `api.getWorkloadAnalysis(currentRole)` for live TTMS data.
+ *   - Student  : Personal Workload | Clash
+ *   - Lecturer : Personal Workload | Clash
+ *   - Admin    : Student | Course | Lecturer | Clash
+ * Uses Google Charts API (`corechart`) with clean CSS/SVG fallbacks when offline.
+ * Strictly counts Monday-Friday school schedule for workload calculations.
  */
 export default {
   name: "AnalysisPage",
@@ -24,8 +25,9 @@ export default {
   },
   data() {
     return {
-      activeTab: "timetable",
+      activeTab: "workload",
       chartReady: false,
+      secondaryChartReady: false,
       expandedClashId: null,
       adminClashType: "student",
       adminClashMenuOpen: false,
@@ -34,161 +36,114 @@ export default {
         { value: "lecturer", label: "Lecturer & Time" },
         { value: "venue", label: "Space & Time" }
       ],
-      // US015: Selected day for personal daily breakdown
+
+      // US015: Personal Timetable & Workload Analysis (Student / Lecturer)
       selectedAnalysisDay: "Mon",
+      showAssignedSectionsDetail: false,
+      personalWorkload: null,
+      personalLoading: false,
+      personalError: "",
+
       // US018: Admin Student Density live data, loading/error state, day filter & tapped slot
       adminDensityDay: "ALL",
       selectedDensitySlotKey: null,
       studentDensity: null,
       densityLoading: false,
       densityError: "",
+
       // US017: Admin Course Enrollment sort & expanded course
       adminCourseSort: "desc",
       expandedCourseCode: null,
-      // US016: Admin Faculty-wide Lecturer Workload search, sort & expanded lecturer
+
+      // US016: Admin Faculty-wide Lecturer Workload live data, charts, filters, pagination & expanded lecturer
       adminLecturerSearch: "",
+      adminLecturerFilter: "all",
+      adminLecturerRangeFilter: "",
+      adminLecturerDeptFilter: "",
       adminLecturerSort: "highest",
+      adminLecturerPage: 1,
+      adminLecturerPageSize: 10,
       expandedLecturerId: null,
-      adminLecturerWorkload: [
+      lecturerWorkloadLoading: false,
+      lecturerWorkloadError: "",
+      lecturerWorkloadSummary: {
+        totalLecturers: 0,
+        activeCount: 0,
+        inactiveCount: 0,
+        overloadedCount: 0,
+        balancedCount: 0,
+        avgWeeklyHours: 0,
+        maxWeeklyHours: 0,
+        totalWeeklyHours: 0
+      },
+      adminLecturerWorkload: [],
+
+      studentClashes: [
         {
-          id: "L01",
-          name: "Dr. Norazira Binti Ahmad",
-          weeklyHours: 16,
-          sectionsCount: 5,
-          consecutiveHours: 4,
-          courses: ["SECV3104 (Sec 01, 02)", "SECV2113 (Sec 03)", "SECI1013 (Sec 01, 04)"]
-        },
-        {
-          id: "L02",
-          name: "Dr. Mohd Farhan",
-          weeklyHours: 14,
-          sectionsCount: 4,
-          consecutiveHours: 3,
-          courses: ["SECJ1043 (Sec 01, 02)", "SECJ3203 (Sec 01, 02)"]
-        },
-        {
-          id: "L03",
-          name: "Dr. Siti Aminah",
-          weeklyHours: 10,
-          sectionsCount: 3,
-          consecutiveHours: 2,
-          courses: ["SECP2523 (Sec 01, 02)", "SECD2523 (Sec 01)"]
-        },
-        {
-          id: "L04",
-          name: "Dr. Daniel Tan",
-          weeklyHours: 0,
-          sectionsCount: 0,
-          consecutiveHours: 0,
-          courses: []
+          id: "sc-1",
+          type: "TIME",
+          level: "urgent",
+          courses: "SCSE1224-1 & SCSE2133-1",
+          slot: "Thu 10:00 AM - 1:00 PM",
+          venue: "N28 BK3 / N28 DK1",
+          solution: "Switch SCSE1224-1 to SCSE1224-2",
+          currentSections: [
+            { code: "SCSE1224-1", status: "clash" },
+            { code: "SCSE2103-1", status: "normal" },
+            { code: "SCSE2123-4", status: "normal" },
+            { code: "SCSE2133-1", status: "clash" },
+            { code: "SCSR2043-5", status: "normal" }
+          ],
+          proposedSections: [
+            { code: "SCSE1224-2", status: "changed" },
+            { code: "SCSE2103-1", status: "normal" },
+            { code: "SCSE2123-4", status: "normal" },
+            { code: "SCSE2133-1", status: "normal" },
+            { code: "SCSR2043-5", status: "normal" }
+          ]
         }
       ],
 
-      // CURRENT: Complete role tabs + Google Charts + CSS fallback UI with sample analytics & clash data.
-      // WHAT TO CHANGE:
-      //   - Nicole: Implement `api.getWorkloadAnalysis(this.currentRole)` in `api.js` using:
-      //       • Student : `pelajar_subjek` + `jadual_subjek` (weeklyHours, dailyHours)
-      //       • Lecturer: `stat_lecturers_dayhours` or `pensyarah_subjek` + `jadual_subjek` (courseHours, dailyHours)
-      //       • Admin   : `stat_students_dayhours` (`api.parseJsonField(row.jsonstr_dtseq)`) + `subjek_seksyen` (courses)
-      //   - Vera  : Populate `clashes` array for all 3 roles by comparing `(hari, masa)` overlaps
-      //             + suggest non-clashing alternatives via `subjek_seksyen` / `jadual_ruang`.
-      studentData: {
-        weeklyHours: 16,
-        totalCourses: 5,
-        busiestDay: "Mon",
-        dailyHours: [
-          { day: "Sun", hours: 2, gap: 0 },
-          { day: "Mon", hours: 4, gap: 1 },
-          { day: "Tue", hours: 4, gap: 2 },
-          { day: "Wed", hours: 4, gap: 0 },
-          { day: "Thu", hours: 2, gap: 1 }
-        ],
-        clashes: [
-          {
-            id: "sc-1",
-            type: "TIME",
-            level: "urgent",
-            courses: "SCSE1224-1 & SCSE2133-1",
-            slot: "Thu 10:00 AM - 1:00 PM",
-            venue: "N28 BK3 / N28 DK1",
-            solution: "Switch SCSE1224-1 to SCSE1224-2",
-            currentSections: [
-              { code: "SCSE1224-1", status: "clash" },
-              { code: "SCSE2103-1", status: "normal" },
-              { code: "SCSE2123-4", status: "normal" },
-              { code: "SCSE2133-1", status: "clash" },
-              { code: "SCSR2043-5", status: "normal" }
-            ],
-            proposedSections: [
-              { code: "SCSE1224-2", status: "changed" },
-              { code: "SCSE2103-1", status: "normal" },
-              { code: "SCSE2123-4", status: "normal" },
-              { code: "SCSE2133-1", status: "normal" },
-              { code: "SCSR2043-5", status: "normal" }
-            ]
-          }
-        ]
-      },
-
-      lecturerData: {
-        weeklyWorkingHours: 14,
-        totalCoursesAssigned: 4,
-        teachingDays: 4,
-        peakDay: "Tue (4h)",
-        courseHours: [
-          { code: "SECV3104", name: "Application Development", sections: 2, hours: 6, color: "#0077A8" },
-          { code: "SECI1013", name: "Discrete Structure", sections: 1, hours: 3, color: "#001540" },
-          { code: "SECV3213", name: "Computer Graphics", sections: 1, hours: 3, color: "#FEB254" },
-          { code: "SECV2113", name: "Human Computer Interaction", sections: 1, hours: 2, color: "#2EB8AC" }
-        ],
-        dailyHours: [
-          { day: "Sun", hours: 0, gap: 0 },
-          { day: "Mon", hours: 3, gap: 1 },
-          { day: "Tue", hours: 4, gap: 2 },
-          { day: "Wed", hours: 3, gap: 1 },
-          { day: "Thu", hours: 4, gap: 0 }
-        ],
-        clashes: [
-          {
-            id: "lc-1",
-            type: "TIME",
-            level: "urgent",
-            courses: "SECV3104-1 & SECV2113-3",
-            slot: "Tue 2:00 PM - 4:00 PM",
-            venue: "N28 DK2 / Hyflex Room",
-            solution: "Move SECV2113-3 to Thu 2:00 PM - 4:00 PM",
-            currentSections: [
-              { code: "SECV3104-1", status: "clash" },
-              { code: "SECI1013-1", status: "normal" },
-              { code: "SECV3213-1", status: "normal" },
-              { code: "SECV2113-3", status: "clash" }
-            ],
-            proposedSections: [
-              { code: "SECV3104-1", status: "normal" },
-              { code: "SECI1013-1", status: "normal" },
-              { code: "SECV3213-1", status: "normal" },
-              { code: "SECV2113-3 (Thu 2PM)", status: "changed" }
-            ]
-          },
-          {
-            id: "lc-2",
-            type: "VENUE",
-            level: "warn",
-            courses: "SECV3213-2 & SECD2523-1",
-            slot: "Wed 10:00 AM - 12:00 PM",
-            venue: "N28a BT1",
-            solution: "Reassign SECD2523-1 to N28a BT2 (Available)",
-            currentSections: [
-              { code: "SECV3213-2 (N28a BT1)", status: "clash" },
-              { code: "SECD2523-1 (N28a BT1)", status: "clash" }
-            ],
-            proposedSections: [
-              { code: "SECV3213-2 (N28a BT1)", status: "normal" },
-              { code: "SECD2523-1 (N28a BT2)", status: "changed" }
-            ]
-          }
-        ]
-      },
+      lecturerClashes: [
+        {
+          id: "lc-1",
+          type: "TIME",
+          level: "urgent",
+          courses: "SECV3104-1 & SECV2113-3",
+          slot: "Tue 2:00 PM - 4:00 PM",
+          venue: "N28 DK2 / Hyflex Room",
+          solution: "Move SECV2113-3 to Thu 2:00 PM - 4:00 PM",
+          currentSections: [
+            { code: "SECV3104-1", status: "clash" },
+            { code: "SECI1013-1", status: "normal" },
+            { code: "SECV3213-1", status: "normal" },
+            { code: "SECV2113-3", status: "clash" }
+          ],
+          proposedSections: [
+            { code: "SECV3104-1", status: "normal" },
+            { code: "SECI1013-1", status: "normal" },
+            { code: "SECV3213-1", status: "normal" },
+            { code: "SECV2113-3 (Thu 2PM)", status: "changed" }
+          ]
+        },
+        {
+          id: "lc-2",
+          type: "VENUE",
+          level: "warn",
+          courses: "SECV3213-2 & SECD2523-1",
+          slot: "Wed 10:00 AM - 12:00 PM",
+          venue: "N28a BT1",
+          solution: "Reassign SECD2523-1 to N28a BT2 (Available)",
+          currentSections: [
+            { code: "SECV3213-2 (N28a BT1)", status: "clash" },
+            { code: "SECD2523-1 (N28a BT1)", status: "clash" }
+          ],
+          proposedSections: [
+            { code: "SECV3213-2 (N28a BT1)", status: "normal" },
+            { code: "SECD2523-1 (N28a BT2)", status: "changed" }
+          ]
+        }
+      ],
 
       adminData: {
         totalCourses: 42,
@@ -200,48 +155,12 @@ export default {
           { code: "SECV3104", name: "Application Development", sections: 4, students: 148, status: "Normal" },
           { code: "SECV4213", name: "Virtual Reality", sections: 2, students: 24, status: "Low (<15/sec)" },
           { code: "MCSE1013", name: "Digital Business Domain", sections: 1, students: 11, status: "Low (<15/sec)" }
-        ],
-        clashes: [
-          {
-            id: "ac-1",
-            type: "VENUE",
-            level: "urgent",
-            courses: "SECV3104 Sec 01 & SECJ2013 Sec 02",
-            slot: "Mon 10:00 - 12:00",
-            venue: "N28 DK2",
-            solution: "Move SECJ2013 Sec 02 to N28 BK4"
-          },
-          {
-            id: "ac-2",
-            type: "LECTURER",
-            level: "urgent",
-            courses: "SECR2043 Sec 02 & SECR3104 Sec 01",
-            slot: "Tue 14:00 - 16:00",
-            venue: "Dr. Ahmad Razali",
-            solution: "Shift SECR3104 Sec 01 to Wed 14:00"
-          },
-          {
-            id: "ac-3",
-            type: "COHORT",
-            level: "warn",
-            courses: "SECD2523 Sec 01 & SECV2113 Sec 01",
-            slot: "Thu 09:00 - 11:00",
-            venue: "SECVH Year 2",
-            solution: "Move SECV2113 Sec 01 to Thu 14:00"
-          }
         ]
       }
     };
   },
   computed: {
     tabs() {
-      if (this.currentRole === "Lecturer") {
-        return [
-          { id: "workload", label: "Workload" },
-          { id: "timetable", label: "Timetable" },
-          { id: "clash", label: "Clash" }
-        ];
-      }
       if (this.currentRole === "Admin") {
         return [
           { id: "student", label: "Student" },
@@ -251,19 +170,19 @@ export default {
         ];
       }
       return [
-        { id: "timetable", label: "Timetable" },
+        { id: "workload", label: "Personal Workload" },
         { id: "clash", label: "Clash" }
       ];
     },
 
     activeClashes() {
-      if (this.currentRole === "Lecturer") return this.lecturerData.clashes;
+      if (this.currentRole === "Lecturer") return this.lecturerClashes;
       if (this.currentRole === "Admin") {
         if (this.adminClashType === "lecturer") return this.adminLecturerClashes;
         if (this.adminClashType === "venue") return this.adminVenueClashes;
         return this.adminStudentClashes;
       }
-      return this.studentData.clashes;
+      return this.studentClashes;
     },
 
     adminClashLabel() {
@@ -271,20 +190,198 @@ export default {
       return match ? match.label : "Student & Time";
     },
 
+    // US015: Active personal workload view model (Mon-Fri, live TTMS only)
+    activePersonalWorkload() {
+      if (this.personalWorkload) return this.personalWorkload;
+      return api.calculatePersonalWorkload([], this.currentRole, { source: "live" });
+    },
+
+    selectedDayDetail() {
+      const wl = this.activePersonalWorkload;
+      if (!wl || !Array.isArray(wl.dailyHours) || !wl.dailyHours.length) return null;
+      return wl.dailyHours.find((d) => d.day === this.selectedAnalysisDay) || wl.dailyHours[0];
+    },
+
+    personalDailyBars() {
+      const wl = this.activePersonalWorkload;
+      if (!wl || !Array.isArray(wl.dailyHours)) return [];
+      const max = Math.max(...wl.dailyHours.map((d) => d.hours), 1);
+      return wl.dailyHours.map((d) => {
+        let color = "#0077A8";
+        let tag = "Normal";
+        if (d.hours === 0) {
+          color = d.isLightest ? "#2EB8AC" : "#CBD5E1";
+          tag = d.isLightest ? "Lightest" : "Free";
+        } else if (d.isBusiest) {
+          color = "#D97706";
+          tag = "Busiest";
+        } else if (d.isLightest) {
+          color = "#2EB8AC";
+          tag = "Lightest";
+        }
+        return {
+          key: d.day,
+          label: d.day,
+          value: d.hours,
+          pct: d.hours > 0 ? Math.round((d.hours / max) * 100) : 0,
+          color,
+          tag,
+          isBusiest: d.isBusiest,
+          isLightest: d.isLightest
+        };
+      });
+    },
+
+    // CSS SVG ring fallback gradient for Donut charts (when offline)
+    personalDonutStyle() {
+      const list = (this.activePersonalWorkload && this.activePersonalWorkload.courseBreakdown) || [];
+      return this.buildConicGradientStyle(
+        list.map((c) => ({ value: c.hours, color: c.color }))
+      );
+    },
+
+    adminLecturerDonutSegments() {
+      const s = this.lecturerWorkloadSummary || {};
+      return [
+        { label: "Balanced (1-14h)", value: Number(s.balancedCount || 0), color: "#0077A8" },
+        { label: "Overloaded (>14h)", value: Number(s.overloadedCount || 0), color: "#D97706" },
+        { label: "Unassigned (0 sec)", value: Number(s.inactiveCount || 0), color: "#94A3B8" }
+      ];
+    },
+
+    adminLecturerDonutStyle() {
+      return this.buildConicGradientStyle(this.adminLecturerDonutSegments);
+    },
+
+    adminLecturerHistogramBars() {
+      const buckets = [
+        { key: "0", label: "0h", min: 0, max: 0, count: 0, color: "#94A3B8" },
+        { key: "1-4", label: "1-4h", min: 1, max: 4, count: 0, color: "#0077A8" },
+        { key: "5-8", label: "5-8h", min: 5, max: 8, count: 0, color: "#0077A8" },
+        { key: "9-12", label: "9-12h", min: 9, max: 12, count: 0, color: "#0077A8" },
+        { key: "13-14", label: "13-14h", min: 13, max: 14, count: 0, color: "#0077A8" },
+        { key: "15+", label: "15+h", min: 15, max: 999, count: 0, color: "#D97706" }
+      ];
+      this.adminLecturerWorkload.forEach((lec) => {
+        const hrs = Number(lec.weeklyHours) || 0;
+        const hit = buckets.find((b) => hrs >= b.min && hrs <= b.max);
+        if (hit) hit.count += 1;
+      });
+      const max = Math.max(...buckets.map((b) => b.count), 1);
+      return buckets.map((b) => ({
+        key: b.key,
+        label: b.label,
+        value: b.count,
+        pct: b.count > 0 ? Math.round((b.count / max) * 100) : 0,
+        color: this.adminLecturerRangeFilter === b.key ? "#001540" : b.color
+      }));
+    },
+
+    adminLecturerDeptBars() {
+      const map = {};
+      this.adminLecturerWorkload.forEach((lec) => {
+        if (!lec.isActive) return;
+        const dept = String(lec.department || "FSKSM").trim() || "FSKSM";
+        if (!map[dept]) {
+          map[dept] = { dept, totalHours: 0, count: 0 };
+        }
+        map[dept].totalHours += Number(lec.weeklyHours) || 0;
+        map[dept].count += 1;
+      });
+      const list = Object.values(map)
+        .map((item) => ({
+          key: item.dept,
+          label: item.dept,
+          count: item.count,
+          value: Number((item.totalHours / item.count).toFixed(1))
+        }))
+        .sort((a, b) => b.value - a.value);
+      const max = Math.max(...list.map((d) => d.value), 1);
+      return list.map((d) => ({
+        ...d,
+        pct: d.value > 0 ? Math.round((d.value / max) * 100) : 0,
+        color: this.adminLecturerDeptFilter === d.key ? "#001540" : "#0077A8"
+      }));
+    },
+
     filteredAdminLecturers() {
       const q = this.adminLecturerSearch.trim().toLowerCase();
-      let list = this.adminLecturerWorkload.filter((lec) =>
-        !q || lec.name.toLowerCase().includes(q)
-      );
+      const rangeMap = {
+        "0": [0, 0],
+        "1-4": [1, 4],
+        "5-8": [5, 8],
+        "9-12": [9, 12],
+        "13-14": [13, 14],
+        "15+": [15, 999]
+      };
+      const activeRange = this.adminLecturerRangeFilter ? rangeMap[this.adminLecturerRangeFilter] : null;
+
+      let list = this.adminLecturerWorkload.filter((lec) => {
+        const matchesQuery =
+          !q ||
+          lec.name.toLowerCase().includes(q) ||
+          String(lec.id || "").toLowerCase().includes(q);
+        if (!matchesQuery) return false;
+        if (this.adminLecturerFilter === "active" && !lec.isActive) return false;
+        if (this.adminLecturerFilter === "inactive" && lec.isActive) return false;
+        if (this.adminLecturerFilter === "overloaded" && lec.workloadCategory !== "Overloaded") return false;
+        if (activeRange) {
+          const hrs = Number(lec.weeklyHours) || 0;
+          if (hrs < activeRange[0] || hrs > activeRange[1]) return false;
+        }
+        if (this.adminLecturerDeptFilter && String(lec.department || "FSKSM").trim() !== this.adminLecturerDeptFilter) {
+          return false;
+        }
+        return true;
+      });
+
       list = [...list];
       if (this.adminLecturerSort === "highest") {
-        list.sort((a, b) => b.weeklyHours - a.weeklyHours);
+        list.sort((a, b) => b.weeklyHours - a.weeklyHours || b.sectionsCount - a.sectionsCount);
       } else if (this.adminLecturerSort === "lowest") {
-        list.sort((a, b) => a.weeklyHours - b.weeklyHours);
+        list.sort((a, b) => a.weeklyHours - b.weeklyHours || a.sectionsCount - b.sectionsCount);
       } else if (this.adminLecturerSort === "consecutive") {
-        list.sort((a, b) => b.consecutiveHours - a.consecutiveHours);
+        list.sort((a, b) => b.consecutiveHours - a.consecutiveHours || b.weeklyHours - a.weeklyHours);
       }
       return list;
+    },
+
+    adminLecturerTotalPages() {
+      return Math.max(1, Math.ceil(this.filteredAdminLecturers.length / this.adminLecturerPageSize));
+    },
+
+    paginatedAdminLecturers() {
+      const start = (this.adminLecturerPage - 1) * this.adminLecturerPageSize;
+      return this.filteredAdminLecturers.slice(start, start + this.adminLecturerPageSize);
+    },
+
+    adminLecturerRangeText() {
+      const total = this.filteredAdminLecturers.length;
+      if (!total) return "0";
+      const start = (this.adminLecturerPage - 1) * this.adminLecturerPageSize + 1;
+      const end = Math.min(start + this.adminLecturerPageSize - 1, total);
+      return `${start}-${end} of ${total}`;
+    },
+
+    topLecturerChartBars() {
+      const list = this.filteredAdminLecturers.slice(0, 7);
+      const max = Math.max(...list.map((l) => l.weeklyHours), 1);
+      return list.map((l) => {
+        const shortName = l.name
+          .replace(/^(PROF\.?|ASSOC\.?\s*PROF\.?|DR\.?|TS\.?|IR\.?|PM\.?)\s+/i, "")
+          .split(" ")
+          .slice(0, 2)
+          .join(" ");
+        const color = !l.isActive ? "#94A3B8" : l.workloadCategory === "Overloaded" ? "#D97706" : "#0077A8";
+        return {
+          id: l.id,
+          label: shortName.slice(0, 14),
+          fullName: l.name,
+          value: l.weeklyHours,
+          pct: l.weeklyHours > 0 ? Math.round((l.weeklyHours / max) * 100) : 0,
+          color
+        };
+      });
     },
 
     sortedAdminCourses() {
@@ -441,32 +538,8 @@ export default {
     },
 
     fallbackBars() {
-      if (this.currentRole === "Student" && this.activeTab === "timetable") {
-        const max = Math.max(...this.studentData.dailyHours.map((d) => d.hours), 1);
-        return this.studentData.dailyHours.map((d) => ({
-          label: d.day,
-          value: d.hours,
-          pct: Math.round((d.hours / max) * 100),
-          color: "#0077A8"
-        }));
-      }
-      if (this.currentRole === "Lecturer" && this.activeTab === "timetable") {
-        const max = Math.max(...this.lecturerData.dailyHours.map((d) => d.hours), 1);
-        return this.lecturerData.dailyHours.map((d) => ({
-          label: d.day,
-          value: d.hours,
-          pct: Math.round((d.hours / max) * 100),
-          color: "#0077A8"
-        }));
-      }
-      if (this.currentRole === "Lecturer" && this.activeTab === "workload") {
-        const max = Math.max(...this.lecturerData.courseHours.map((c) => c.hours), 1);
-        return this.lecturerData.courseHours.map((c) => ({
-          label: c.code.slice(0, 8),
-          value: c.hours,
-          pct: Math.round((c.hours / max) * 100),
-          color: c.color
-        }));
+      if (this.currentRole !== "Admin" && this.activeTab === "workload") {
+        return this.personalDailyBars;
       }
       if (this.currentRole === "Admin" && this.activeTab === "student") {
         const slots = this.activeDensity.slots;
@@ -493,14 +566,14 @@ export default {
     },
 
     chartTitle() {
-      if (this.currentRole === "Student" && this.activeTab === "timetable") return "Daily Class Hours";
-      if (this.currentRole === "Lecturer" && this.activeTab === "workload") return "Weekly Hours by Course";
-      if (this.currentRole === "Lecturer" && this.activeTab === "timetable") return "Daily Teaching Hours";
+      if (this.currentRole === "Student" && this.activeTab === "workload") return "Weekly Class Hours";
+      if (this.currentRole === "Lecturer" && this.activeTab === "workload") return "Weekly Teaching Hours";
       if (this.currentRole === "Admin" && this.activeTab === "student") {
         return this.adminDensityDay === "ALL"
           ? "Weekly Students by Hour"
           : `Students on Campus (${this.adminDensityDay})`;
       }
+      if (this.currentRole === "Admin" && this.activeTab === "lecturer") return "Workload Status Distribution";
       if (this.currentRole === "Admin" && this.activeTab === "course") return "Course Enrollment";
       return "";
     }
@@ -517,25 +590,48 @@ export default {
     currentRole() {
       this.activeTab = this.tabs[0].id;
       this.chartReady = false;
+      this.secondaryChartReady = false;
+      this.showAssignedSectionsDetail = false;
       this.loadAnalysisData();
-      this.$nextTick(() => this.drawActiveChart());
+      this.$nextTick(() => this.drawAllCharts());
     },
     activeTab(newTab) {
       this.chartReady = false;
+      this.secondaryChartReady = false;
       if (this.currentRole === "Admin" && newTab === "student" && !this.studentDensity && !this.densityLoading) {
         this.loadStudentDensity();
       }
-      this.$nextTick(() => this.drawActiveChart());
+      if (this.currentRole === "Admin" && newTab === "lecturer" && !this.lecturerWorkloadLoading) {
+        this.loadFacultyLecturerWorkload();
+      }
+      this.$nextTick(() => this.drawAllCharts());
     },
     adminDensityDay() {
       this.filterDensityByDay();
+    },
+    adminLecturerSearch() {
+      this.adminLecturerPage = 1;
+    },
+    adminLecturerFilter() {
+      this.adminLecturerPage = 1;
+    },
+    adminLecturerRangeFilter() {
+      this.adminLecturerPage = 1;
+      this.$nextTick(() => this.drawActiveChart());
+    },
+    adminLecturerDeptFilter() {
+      this.adminLecturerPage = 1;
+      this.$nextTick(() => this.drawSecondaryChart());
+    },
+    adminLecturerSort() {
+      this.adminLecturerPage = 1;
     }
   },
   mounted() {
     this.activeTab = this.tabs[0].id;
     this.loadAnalysisData();
-    this.$nextTick(() => this.drawActiveChart());
-    this.onResize = () => this.drawActiveChart();
+    this.$nextTick(() => this.drawAllCharts());
+    this.onResize = () => this.drawAllCharts();
     window.addEventListener("resize", this.onResize);
   },
   unmounted() {
@@ -544,6 +640,36 @@ export default {
     }
   },
   methods: {
+    buildConicGradientStyle(segments) {
+      const total = segments.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+      if (!total) {
+        return { background: "conic-gradient(#E2EEF6 0deg 360deg)" };
+      }
+      let cursor = 0;
+      const stops = [];
+      segments.forEach((seg) => {
+        const val = Number(seg.value) || 0;
+        if (val <= 0) return;
+        const start = cursor;
+        cursor += (val / total) * 360;
+        stops.push(`${seg.color} ${start.toFixed(1)}deg ${cursor.toFixed(1)}deg`);
+      });
+      return { background: `conic-gradient(${stops.join(", ")})` };
+    },
+
+    ensureGoogleChartsLoaded() {
+      if (typeof window.google === "undefined" || !window.google.charts) {
+        return Promise.resolve(false);
+      }
+      if (!window._ttmsGoogleChartsPromise) {
+        window._ttmsGoogleChartsPromise = new Promise((resolve) => {
+          window.google.charts.load("current", { packages: ["corechart"] });
+          window.google.charts.setOnLoadCallback(() => resolve(true));
+        });
+      }
+      return window._ttmsGoogleChartsPromise;
+    },
+
     toggleClash(id) {
       this.expandedClashId = this.expandedClashId === id ? null : id;
     },
@@ -553,18 +679,71 @@ export default {
       this.adminClashMenuOpen = false;
       this.expandedClashId = null;
     },
+
     selectTab(tabId) {
       this.activeTab = tabId;
+    },
+
+    selectPersonalDay(dayLabel) {
+      this.selectedAnalysisDay = dayLabel;
     },
 
     filterDensityByDay() {
       this.selectedDensitySlotKey = null;
       this.chartReady = false;
-      this.$nextTick(() => this.drawActiveChart());
+      this.$nextTick(() => this.drawAllCharts());
     },
 
     toggleDensitySlot(slotKey) {
       this.selectedDensitySlotKey = this.selectedDensitySlotKey === slotKey ? null : slotKey;
+    },
+
+    async loadPersonalWorkload() {
+      this.personalLoading = true;
+      this.personalError = "";
+      this.chartReady = false;
+      this.secondaryChartReady = false;
+
+      try {
+        const result = await api.getPersonalWorkloadAnalysis(this.currentRole);
+        this.personalWorkload = result;
+        this.syncSelectedAnalysisDay();
+      } catch (err) {
+        this.personalWorkload = null;
+        this.personalError = "Unable to load workload analysis at the moment, please try again later";
+      } finally {
+        this.personalLoading = false;
+        this.$nextTick(() => this.drawAllCharts());
+      }
+    },
+
+    syncSelectedAnalysisDay() {
+      const wl = this.activePersonalWorkload;
+      if (!wl || !Array.isArray(wl.dailyHours) || !wl.dailyHours.length) return;
+      const current = wl.dailyHours.find((d) => d.day === this.selectedAnalysisDay);
+      if (current && current.hours > 0) return;
+      const firstActive = wl.dailyHours.find((d) => d.hours > 0);
+      this.selectedAnalysisDay = firstActive ? firstActive.day : wl.dailyHours[0].day;
+    },
+
+    async loadFacultyLecturerWorkload(forceRefresh = false) {
+      this.lecturerWorkloadLoading = true;
+      this.lecturerWorkloadError = "";
+      this.chartReady = false;
+      this.secondaryChartReady = false;
+
+      try {
+        const result = await api.getFacultyLecturerWorkload({ forceRefresh });
+        if (result && Array.isArray(result.lecturers)) {
+          this.adminLecturerWorkload = result.lecturers;
+          this.lecturerWorkloadSummary = result.summary;
+        }
+      } catch (err) {
+        this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
+      } finally {
+        this.lecturerWorkloadLoading = false;
+        this.$nextTick(() => this.drawAllCharts());
+      }
     },
 
     async loadStudentDensity(forceRefresh = false) {
@@ -575,7 +754,7 @@ export default {
         const result = await api.getStudentDensityAnalysis({ forceRefresh });
         this.studentDensity = result;
         this.selectedDensitySlotKey = null;
-        this.$nextTick(() => this.drawActiveChart());
+        this.$nextTick(() => this.drawAllCharts());
       } catch (err) {
         console.log("[US018] Failed to load student density:", err);
         this.studentDensity = null;
@@ -587,44 +766,77 @@ export default {
 
     async loadAnalysisData() {
       if (this.currentRole === "Admin") {
-        await this.loadStudentDensity();
+        if (this.activeTab === "lecturer") {
+          await this.loadFacultyLecturerWorkload();
+        } else {
+          await this.loadStudentDensity();
+        }
         return;
       }
-      const remote = await api.getWorkloadAnalysis(this.currentRole);
-      if (!remote) return;
-      if (this.currentRole === "Lecturer") {
-        this.lecturerData = { ...this.lecturerData, ...remote };
-      } else {
-        this.studentData = { ...this.studentData, ...remote };
-      }
-      this.$nextTick(() => this.drawActiveChart());
+      await this.loadPersonalWorkload();
     },
 
-    drawActiveChart() {
+    drawAllCharts() {
+      this.drawActiveChart();
+      this.drawSecondaryChart();
+    },
+
+    async drawActiveChart() {
       const el = this.$refs.chartBox;
       if (!el || this.activeTab === "clash") return;
+
+      if (this.currentRole !== "Admin" && this.activeTab === "workload") {
+        if (this.personalLoading || this.personalError || !this.activePersonalWorkload.hasClasses) {
+          this.chartReady = false;
+          return;
+        }
+      }
       if (this.currentRole === "Admin" && this.activeTab === "student") {
         if (this.densityLoading || this.densityError || !this.activeDensity.hasClasses) {
           this.chartReady = false;
           return;
         }
       }
-      if (typeof window.google === "undefined" || !window.google.charts) {
+      if (this.currentRole === "Admin" && this.activeTab === "lecturer") {
+        if (this.lecturerWorkloadLoading || this.lecturerWorkloadError || !this.adminLecturerWorkload.length) {
+          this.chartReady = false;
+          return;
+        }
+      }
+
+      const loaded = await this.ensureGoogleChartsLoaded();
+      if (!loaded) {
         this.chartReady = false;
         return;
       }
 
-      window.google.charts.load("current", { packages: ["corechart"] });
-      window.google.charts.setOnLoadCallback(() => {
-        const container = this.$refs.chartBox;
-        if (!container || this.activeTab === "clash") return;
+      const container = this.$refs.chartBox;
+      if (!container || this.activeTab === "clash") return;
 
-        const width = container.clientWidth || 280;
-        const height = container.clientHeight || 154;
+      const width = container.clientWidth || 280;
+      const height = container.clientHeight || 164;
 
-        let chart;
-        let data;
-        const baseOptions = {
+      // US016 Admin Lecturer Workload Range Histogram (Column Chart)
+      if (this.currentRole === "Admin" && this.activeTab === "lecturer") {
+        const bars = this.adminLecturerHistogramBars;
+        if (!bars.length) {
+          this.chartReady = false;
+          return;
+        }
+        const rows = [["Range", "Lecturers", { role: "style" }]];
+        bars.forEach((b) => rows.push([b.label, b.value, b.color]));
+        const data = window.google.visualization.arrayToDataTable(rows);
+        const chart = new window.google.visualization.ColumnChart(container);
+        window.google.visualization.events.addListener(chart, "select", () => {
+          const selection = chart.getSelection();
+          if (selection && selection.length && selection[0].row !== null) {
+            const picked = bars[selection[0].row];
+            if (picked && picked.key) {
+              this.adminLecturerRangeFilter = this.adminLecturerRangeFilter === picked.key ? "" : picked.key;
+            }
+          }
+        });
+        chart.draw(data, {
           width,
           height,
           backgroundColor: "transparent",
@@ -639,77 +851,159 @@ export default {
             textStyle: { color: "#004763", fontSize: 10 },
             gridlines: { color: "#E2EEF6" }
           }
-        };
-
-        if (this.currentRole === "Lecturer" && this.activeTab === "workload") {
-          const rows = [["Course", "Hours"]];
-          this.lecturerData.courseHours.forEach((c) => rows.push([c.code, c.hours]));
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.PieChart(container);
-          chart.draw(data, {
-            width,
-            height,
-            pieHole: 0.48,
-            backgroundColor: "transparent",
-            legend: { position: "none" },
-            pieSliceText: "value",
-            slices: {
-              0: { color: "#0077A8" },
-              1: { color: "#001540" },
-              2: { color: "#FEB254" },
-              3: { color: "#2EB8AC" }
-            },
-            chartArea: { left: 8, right: 8, top: 8, bottom: 8 }
-          });
-          this.chartReady = true;
-          return;
-        }
-
-        if (this.currentRole === "Admin" && this.activeTab === "course") {
-          const rows = [["Course", "Students", { role: "style" }]];
-          this.adminData.courses.forEach((c) => {
-            rows.push([c.code, c.students, c.status.includes("Low") ? "#FEB254" : "#0077A8"]);
-          });
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.BarChart(container);
-          chart.draw(data, {
-            ...baseOptions,
-            chartArea: { left: 68, right: 14, top: 8, bottom: 22 },
-            hAxis: { minValue: 0, textStyle: { color: "#004763", fontSize: 10 }, gridlines: { color: "#E2EEF6" } },
-            vAxis: { textStyle: { color: "#004763", fontSize: 10 } }
-          });
-          this.chartReady = true;
-          return;
-        }
-
-        const rows = [["Label", "Value", { role: "style" }]];
-        const bars = this.fallbackBars;
-        bars.forEach((b) => rows.push([b.label, b.value, b.color]));
-        data = window.google.visualization.arrayToDataTable(rows);
-        chart = new window.google.visualization.ColumnChart(container);
-        if (this.currentRole === "Admin" && this.activeTab === "student") {
-          window.google.visualization.events.addListener(chart, "select", () => {
-            const selection = chart.getSelection();
-            if (selection && selection.length && selection[0].row !== null) {
-              const picked = bars[selection[0].row];
-              if (picked && picked.key) {
-                this.toggleDensitySlot(picked.key);
-              }
-            }
-          });
-          chart.draw(data, {
-            ...baseOptions,
-            chartArea: { left: 38, right: 8, top: 12, bottom: 28 },
-            hAxis: {
-              textStyle: { color: "#004763", fontSize: 9 },
-              slantedText: false
-            }
-          });
-        } else {
-          chart.draw(data, baseOptions);
-        }
+        });
         this.chartReady = true;
-      });
+        return;
+      }
+
+      const bars = this.fallbackBars;
+      if (!bars.length) {
+        this.chartReady = false;
+        return;
+      }
+
+      const rows = [["Label", "Hours", { role: "style" }]];
+      bars.forEach((b) => rows.push([b.label, b.value, b.color]));
+      const data = window.google.visualization.arrayToDataTable(rows);
+      const chart = new window.google.visualization.ColumnChart(container);
+
+      const baseOptions = {
+        width,
+        height,
+        backgroundColor: "transparent",
+        legend: { position: "none" },
+        chartArea: { left: 34, right: 10, top: 12, bottom: 26 },
+        hAxis: {
+          textStyle: { color: "#004763", fontSize: 10 },
+          slantedText: false
+        },
+        vAxis: {
+          minValue: 0,
+          textStyle: { color: "#004763", fontSize: 10 },
+          gridlines: { color: "#E2EEF6" }
+        }
+      };
+
+      if (this.currentRole !== "Admin" && this.activeTab === "workload") {
+        window.google.visualization.events.addListener(chart, "select", () => {
+          const selection = chart.getSelection();
+          if (selection && selection.length && selection[0].row !== null) {
+            const picked = bars[selection[0].row];
+            if (picked && picked.key) {
+              this.selectPersonalDay(picked.key);
+            }
+          }
+        });
+      } else if (this.currentRole === "Admin" && this.activeTab === "student") {
+        window.google.visualization.events.addListener(chart, "select", () => {
+          const selection = chart.getSelection();
+          if (selection && selection.length && selection[0].row !== null) {
+            const picked = bars[selection[0].row];
+            if (picked && picked.key) {
+              this.toggleDensitySlot(picked.key);
+            }
+          }
+        });
+        baseOptions.chartArea = { left: 38, right: 8, top: 12, bottom: 28 };
+        baseOptions.hAxis = { textStyle: { color: "#004763", fontSize: 9 }, slantedText: false };
+      }
+
+      chart.draw(data, baseOptions);
+      this.chartReady = true;
+    },
+
+    async drawSecondaryChart() {
+      const el = this.$refs.secondaryChartBox;
+      if (!el || this.activeTab === "clash") return;
+
+      const loaded = await this.ensureGoogleChartsLoaded();
+      if (!loaded) {
+        this.secondaryChartReady = false;
+        return;
+      }
+
+      const container = this.$refs.secondaryChartBox;
+      if (!container) return;
+
+      const width = container.clientWidth || 280;
+      const height = container.clientHeight || 164;
+
+      // US015 Personal Course Distribution Donut Chart
+      if (this.currentRole !== "Admin" && this.activeTab === "workload") {
+        const list = (this.activePersonalWorkload && this.activePersonalWorkload.courseBreakdown) || [];
+        if (!list.length) {
+          this.secondaryChartReady = false;
+          return;
+        }
+        const rows = [["Course", "Hours"]];
+        const slices = {};
+        list.forEach((c, idx) => {
+          rows.push([c.code, c.hours]);
+          slices[idx] = { color: c.color };
+        });
+        const data = window.google.visualization.arrayToDataTable(rows);
+        const chart = new window.google.visualization.PieChart(container);
+        chart.draw(data, {
+          width,
+          height,
+          pieHole: 0.38,
+          backgroundColor: "transparent",
+          legend: { position: "none" },
+          pieSliceText: "value",
+          pieSliceTextStyle: { color: "#FFFFFF", fontSize: 12, bold: true },
+          tooltip: { text: "both" },
+          slices,
+          chartArea: { left: 6, right: 6, top: 6, bottom: 6 }
+        });
+        // Append "h" to numeric slice labels (e.g. "4" -> "4h")
+        const labels = container.querySelectorAll("svg text");
+        for (let i = 0; i < labels.length; i++) {
+          const t = (labels[i].textContent || "").trim();
+          if (/^\d+(\.\d+)?$/.test(t)) {
+            labels[i].textContent = `${t}h`;
+          }
+        }
+        this.secondaryChartReady = true;
+        return;
+      }
+
+      // US016 Admin Average Teaching Hours by Department (Horizontal Bar Chart)
+      if (this.currentRole === "Admin" && this.activeTab === "lecturer") {
+        const bars = this.adminLecturerDeptBars;
+        if (!bars.length) {
+          this.secondaryChartReady = false;
+          return;
+        }
+        const rows = [["Department", "Avg Hours", { role: "style" }]];
+        bars.forEach((b) => rows.push([b.label, b.value, b.color]));
+        const data = window.google.visualization.arrayToDataTable(rows);
+        const chart = new window.google.visualization.BarChart(container);
+        window.google.visualization.events.addListener(chart, "select", () => {
+          const selection = chart.getSelection();
+          if (selection && selection.length && selection[0].row !== null) {
+            const picked = bars[selection[0].row];
+            if (picked && picked.key) {
+              this.adminLecturerDeptFilter = this.adminLecturerDeptFilter === picked.key ? "" : picked.key;
+            }
+          }
+        });
+        chart.draw(data, {
+          width,
+          height,
+          backgroundColor: "transparent",
+          legend: { position: "none" },
+          chartArea: { left: 56, right: 18, top: 8, bottom: 22 },
+          hAxis: {
+            minValue: 0,
+            textStyle: { color: "#004763", fontSize: 10 },
+            gridlines: { color: "#E2EEF6" }
+          },
+          vAxis: {
+            textStyle: { color: "#001540", fontSize: 10 }
+          }
+        });
+        this.secondaryChartReady = true;
+      }
     }
   },
   template: `
@@ -732,126 +1026,175 @@ export default {
 
       <!-- Main Card -->
       <div class="ana-card">
-        <!-- ==================== STUDENT: TIMETABLE ==================== -->
-        <template v-if="currentRole === 'Student' && activeTab === 'timetable'">
-          <div class="ana-metrics ana-metrics-three">
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ studentData.weeklyHours }}h</span>
-              <span class="ana-metric-label">Weekly Hours</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ studentData.totalCourses }}</span>
-              <span class="ana-metric-label">Courses</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ studentData.busiestDay }}</span>
-              <span class="ana-metric-label">Peak Day</span>
+        <!-- ==================== STUDENT & LECTURER: PERSONAL WORKLOAD (US015) ==================== -->
+        <template v-if="currentRole !== 'Admin' && activeTab === 'workload'">
+          <div class="ana-clash-header">
+            <div>
+              <h2 class="ana-section-title">
+                {{ currentRole === 'Lecturer' ? 'Teaching Workload' : 'Study Workload' }}
+              </h2>
+              <p v-if="activePersonalWorkload.sesi" class="density-subtitle">
+                {{ activePersonalWorkload.sesi }} Sem {{ activePersonalWorkload.semester }}
+              </p>
             </div>
           </div>
 
-          <div class="ana-chart-panel">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-            <div class="ana-chart-wrap">
-              <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
-              <div v-if="!chartReady" class="ana-bars">
-                <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                  <span class="ana-bar-val">{{ bar.value }}h</span>
-                  <div class="ana-bar-track">
-                    <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+          <div v-if="personalLoading" class="ana-empty-box">
+            Loading personal workload analysis...
+          </div>
+
+          <div v-else-if="personalError" class="density-error-box">
+            <p class="density-error-text">{{ personalError }}</p>
+            <button type="button" class="density-retry-btn" @click="loadPersonalWorkload">
+              Try Again
+            </button>
+          </div>
+
+          <div v-else-if="!activePersonalWorkload.hasClasses" class="ana-empty-box">
+            No timetable records found for workload analysis.
+          </div>
+
+          <template v-else>
+            <!-- Student KPI Grid -->
+            <template v-if="currentRole === 'Student'">
+              <div class="ana-metrics ana-metrics-two">
+                <div class="ana-metric-box">
+                  <span class="ana-metric-val">{{ activePersonalWorkload.weeklyHours }}h</span>
+                  <span class="ana-metric-label">Total Weekly Class Hours</span>
+                </div>
+                <div class="ana-metric-box">
+                  <span class="ana-metric-val">{{ activePersonalWorkload.averageDailyHours }}h</span>
+                  <span class="ana-metric-label">Average Daily Class Hours</span>
+                </div>
+              </div>
+
+              <div class="wl-submetric-box wl-consecutive-card">
+                <span class="wl-submetric-val">{{ activePersonalWorkload.longestConsecutiveHours }}h</span>
+                <div class="wl-consecutive-info">
+                  <span class="wl-submetric-label">Longest Consecutive Class Hours</span>
+                  <span v-if="activePersonalWorkload.longestConsecutiveRange" class="wl-consecutive-detail">
+                    {{ activePersonalWorkload.longestConsecutiveDay }}, {{ activePersonalWorkload.longestConsecutiveRange }}
+                  </span>
+                </div>
+              </div>
+            </template>
+
+            <!-- Lecturer KPI Grid -->
+            <template v-else>
+              <div class="ana-metrics ana-metrics-two">
+                <div class="ana-metric-box">
+                  <span class="ana-metric-val">{{ activePersonalWorkload.weeklyHours }}h</span>
+                  <span class="ana-metric-label">Total Weekly Teaching Hours</span>
+                </div>
+                <div class="ana-metric-box">
+                  <span class="ana-metric-val">{{ activePersonalWorkload.averageDailyHours }}h</span>
+                  <span class="ana-metric-label">Average Daily Teaching Hours</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="wl-submetric-box wl-sections-toggle"
+                :class="{ open: showAssignedSectionsDetail }"
+                :aria-expanded="showAssignedSectionsDetail"
+                @click="showAssignedSectionsDetail = !showAssignedSectionsDetail"
+              >
+                <span class="wl-submetric-val">{{ activePersonalWorkload.totalSections }}</span>
+                <div class="wl-consecutive-info">
+                  <span class="wl-submetric-label">Number of Assigned Sections</span>
+                  <span class="wl-sections-hint">Tap to {{ showAssignedSectionsDetail ? 'hide' : 'view' }} course & section details</span>
+                </div>
+                <svg class="ana-clash-chevron" :class="{ open: showAssignedSectionsDetail }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+                  <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+
+              <div v-if="showAssignedSectionsDetail" class="wl-sections-panel">
+                <div v-for="c in activePersonalWorkload.courseBreakdown" :key="'sec-' + c.code" class="wl-sections-row">
+                  <div class="wl-sections-course">
+                    <span class="ana-dot" :style="{ backgroundColor: c.color }"></span>
+                    <div class="wl-sections-text">
+                      <span class="wl-sections-code">{{ c.code }}</span>
+                      <span class="wl-sections-name">{{ c.name }}</span>
+                    </div>
                   </div>
-                  <span class="ana-bar-label">{{ bar.label }}</span>
+                  <div class="wl-sections-chips">
+                    <span v-for="sec in c.sectionList" :key="c.code + '-' + sec" class="wl-section-chip">
+                      {{ sec }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="wl-submetric-box wl-consecutive-card">
+                <span class="wl-submetric-val">{{ activePersonalWorkload.longestConsecutiveHours }}h</span>
+                <div class="wl-consecutive-info">
+                  <span class="wl-submetric-label">Longest Consecutive Teaching Hours</span>
+                  <span v-if="activePersonalWorkload.longestConsecutiveRange" class="wl-consecutive-detail">
+                    {{ activePersonalWorkload.longestConsecutiveDay }}, {{ activePersonalWorkload.longestConsecutiveRange }}
+                  </span>
+                </div>
+              </div>
+            </template>
+
+            <!-- Graph 1: Weekly Class / Teaching Hours Bar Chart (Mon - Fri) -->
+            <div class="ana-chart-panel">
+              <h3 class="ana-section-title">{{ chartTitle }}</h3>
+              <div class="wl-legend-row">
+                <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-busy"></span>Busiest</span>
+                <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-normal"></span>Regular</span>
+                <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-light"></span>Lightest</span>
+              </div>
+              <div class="ana-chart-wrap">
+                <div ref="chartBox" :key="'p1-' + currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
+                <div v-if="!chartReady" class="ana-bars">
+                  <div
+                    v-for="bar in personalDailyBars"
+                    :key="bar.key"
+                    class="ana-bar-col"
+                  >
+                    <span class="ana-bar-val">{{ bar.value }}h</span>
+                    <div class="ana-bar-track">
+                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+                    </div>
+                    <span class="ana-bar-label">{{ bar.label }}</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div class="ana-rows">
-            <div v-for="d in studentData.dailyHours" :key="d.day" class="ana-row">
-              <span class="ana-row-title">{{ d.day }}</span>
-              <span class="ana-row-meta">{{ d.hours }} hrs {{ d.gap }}h gap</span>
-            </div>
-          </div>
-        </template>
-
-        <!-- ==================== LECTURER: WORKLOAD ==================== -->
-        <template v-else-if="currentRole === 'Lecturer' && activeTab === 'workload'">
-          <div class="ana-metrics ana-metrics-two">
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ lecturerData.weeklyWorkingHours }} hrs</span>
-              <span class="ana-metric-label">Weekly Working Hour</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ lecturerData.totalCoursesAssigned }}</span>
-              <span class="ana-metric-label">Total Course Assigned</span>
-            </div>
-          </div>
-
-          <div class="ana-chart-panel">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-            <div class="ana-chart-wrap">
-              <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
-              <div v-if="!chartReady" class="ana-bars">
-                <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                  <span class="ana-bar-val">{{ bar.value }}h</span>
-                  <div class="ana-bar-track">
-                    <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+            <!-- Graph 2: Course Workload Breakdown Donut Chart + Legend -->
+            <div class="ana-chart-panel">
+              <h3 class="ana-section-title">
+                {{ currentRole === 'Lecturer' ? 'Teaching Hours by Course' : 'Class Hours by Course' }}
+              </h3>
+              <div class="wl-donut-card">
+                <div class="wl-donut-wrap">
+                  <div ref="secondaryChartBox" :key="'p2-' + currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
+                  <div v-if="!secondaryChartReady" class="wl-css-donut" :style="personalDonutStyle">
+                    <div class="wl-css-donut-hole"></div>
                   </div>
-                  <span class="ana-bar-label">{{ bar.label }}</span>
+                  <div class="wl-donut-center">
+                    <strong>{{ activePersonalWorkload.totalCourses }}</strong>
+                    <span>{{ activePersonalWorkload.totalCourses === 1 ? 'Course' : 'Courses' }}</span>
+                  </div>
+                </div>
+                <div class="wl-course-list">
+                  <div v-for="c in activePersonalWorkload.courseBreakdown" :key="c.code" class="wl-course-item">
+                    <div class="wl-course-top">
+                      <span class="ana-dot" :style="{ backgroundColor: c.color }"></span>
+                      <span class="wl-course-code">{{ c.code }}</span>
+                      <span class="wl-course-meta">{{ c.hours }}h ({{ c.pct }}%)</span>
+                    </div>
+                    <div class="wl-course-name">
+                      {{ c.name }}
+                      <span v-if="currentRole === 'Lecturer'"> · {{ c.sections }} sec</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="ana-rows">
-            <div v-for="c in lecturerData.courseHours" :key="c.code" class="ana-row">
-              <div class="ana-row-left">
-                <span class="ana-dot" :style="{ backgroundColor: c.color }"></span>
-                <span class="ana-row-title">{{ c.code }} {{ c.name }}</span>
-              </div>
-              <span class="ana-row-meta">{{ c.sections }} sec {{ c.hours }}h</span>
-            </div>
-          </div>
-        </template>
-
-        <!-- ==================== LECTURER: TIMETABLE ==================== -->
-        <template v-else-if="currentRole === 'Lecturer' && activeTab === 'timetable'">
-          <div class="ana-metrics ana-metrics-three">
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ lecturerData.weeklyWorkingHours }}h</span>
-              <span class="ana-metric-label">Weekly Hours</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ lecturerData.teachingDays }}</span>
-              <span class="ana-metric-label">Active Days</span>
-            </div>
-            <div class="ana-metric-box">
-              <span class="ana-metric-val">{{ lecturerData.peakDay }}</span>
-              <span class="ana-metric-label">Peak Day</span>
-            </div>
-          </div>
-
-          <div class="ana-chart-panel">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-            <div class="ana-chart-wrap">
-              <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
-              <div v-if="!chartReady" class="ana-bars">
-                <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                  <span class="ana-bar-val">{{ bar.value }}h</span>
-                  <div class="ana-bar-track">
-                    <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                  </div>
-                  <span class="ana-bar-label">{{ bar.label }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="ana-rows">
-            <div v-for="d in lecturerData.dailyHours" :key="d.day" class="ana-row">
-              <span class="ana-row-title">{{ d.day }}</span>
-              <span class="ana-row-meta">{{ d.hours }} hrs {{ d.gap }}h gap</span>
-            </div>
-          </div>
+          </template>
         </template>
 
         <!-- ==================== ADMIN: STUDENT DENSITY (US018) ==================== -->
@@ -1051,47 +1394,214 @@ export default {
 
         <!-- ==================== ADMIN: LECTURER WORKLOAD (US016) ==================== -->
         <template v-else-if="currentRole === 'Admin' && activeTab === 'lecturer'">
-          <div class="lec-search-wrap" style="margin-bottom: calc(10 * var(--u));">
-            <input
-              v-model="adminLecturerSearch"
-              type="search"
-              class="lec-search-input"
-              placeholder="Search lecturer name ..."
-              aria-label="Search lecturer workload"
-            />
-          </div>
-
           <div class="ana-clash-header">
-            <h2 class="ana-section-title">Lecturer Workload</h2>
-            <select v-model="adminLecturerSort" class="login-input login-select" style="width: auto; height: calc(34 * var(--u)); font-size: calc(11.5 * var(--u));" aria-label="Sort lecturer workload">
-              <option value="highest">Highest Teaching Hours</option>
-              <option value="lowest">Lowest Teaching Hours</option>
-              <option value="consecutive">Most Consecutive Hours</option>
-            </select>
+            <h2 class="ana-section-title">Faculty Lecturer Workload</h2>
           </div>
 
-          <div class="ana-rows">
-            <div
-              v-for="lec in filteredAdminLecturers"
-              :key="lec.id"
-              class="ana-row ana-clash-clickable"
-              style="flex-direction: column; align-items: stretch; gap: calc(6 * var(--u));"
-              @click="expandedLecturerId = (expandedLecturerId === lec.id ? null : lec.id)"
-            >
-              <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span class="ana-row-title">{{ lec.name }}</span>
-                <span class="ven-status-tag" :class="lec.weeklyHours === 0 ? 'tag-used' : 'tag-available'">
-                  {{ lec.weeklyHours }} hrs/wk
-                </span>
+          <div v-if="lecturerWorkloadLoading" class="ana-empty-box">
+            Loading faculty lecturer workload...
+          </div>
+
+          <div v-else-if="lecturerWorkloadError" class="density-error-box">
+            <p class="density-error-text">{{ lecturerWorkloadError }}</p>
+            <button type="button" class="density-retry-btn" @click="loadFacultyLecturerWorkload(true)">
+              Try Again
+            </button>
+          </div>
+
+          <template v-else>
+            <!-- Summary KPI: Only Avg Active Weekly Load -->
+            <div class="ana-metric-box">
+              <span class="ana-metric-val">{{ lecturerWorkloadSummary.avgWeeklyHours }}h</span>
+              <span class="ana-metric-label">Avg Active Weekly Load</span>
+            </div>
+
+            <!-- Graph 1: Workload Range Histogram (Tappable to filter) -->
+            <div class="ana-chart-panel">
+              <div class="density-chart-head">
+                <h3 class="ana-section-title">Lecturers by Weekly Hours</h3>
+                <span class="density-chart-hint">Tap bar to filter</span>
               </div>
-              <span class="ana-row-meta">
-                {{ lec.sectionsCount }} sections, {{ lec.consecutiveHours }}h max consecutive
-              </span>
-              <div v-if="expandedLecturerId === lec.id" class="ana-clash-meta">
-                {{ lec.courses.length ? 'Assigned: ' + lec.courses.join(' | ') : 'Unassigned (0 teaching hours this semester)' }}
+              <div class="ana-chart-wrap">
+                <div ref="chartBox" :key="'adm-lec-hist'" class="ana-chart-canvas"></div>
+                <div v-if="!chartReady" class="ana-bars">
+                  <button
+                    v-for="bar in adminLecturerHistogramBars"
+                    :key="bar.key"
+                    type="button"
+                    class="ana-bar-col density-bar-btn"
+                    @click="adminLecturerRangeFilter = (adminLecturerRangeFilter === bar.key ? '' : bar.key)"
+                  >
+                    <span class="ana-bar-val">{{ bar.value }}</span>
+                    <div class="ana-bar-track">
+                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+                    </div>
+                    <span class="ana-bar-label">{{ bar.label }}</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+
+            <!-- Active Chart Filter Chips -->
+            <div v-if="adminLecturerRangeFilter" class="wl-active-filters">
+              <button
+                type="button"
+                class="wl-active-chip"
+                @click="adminLecturerRangeFilter = ''"
+              >
+                Range: {{ adminLecturerRangeFilter }}h ×
+              </button>
+            </div>
+
+            <!-- Search, Filter Pills & Sort Controls (US016 Alt Flows 1 & 2) -->
+            <div class="lec-search-wrap">
+              <input
+                v-model="adminLecturerSearch"
+                type="search"
+                class="lec-search-input"
+                placeholder="Search lecturer name or ID ..."
+                aria-label="Search lecturer workload"
+              />
+            </div>
+
+            <div class="wl-filter-bar">
+              <div class="wl-filter-pills">
+                <button
+                  type="button"
+                  class="wl-filter-pill"
+                  :class="{ active: adminLecturerFilter === 'all' }"
+                  @click="adminLecturerFilter = 'all'"
+                >
+                  All ({{ lecturerWorkloadSummary.totalLecturers }})
+                </button>
+                <button
+                  type="button"
+                  class="wl-filter-pill"
+                  :class="{ active: adminLecturerFilter === 'active' }"
+                  @click="adminLecturerFilter = 'active'"
+                >
+                  Active ({{ lecturerWorkloadSummary.activeCount }})
+                </button>
+                <button
+                  type="button"
+                  class="wl-filter-pill"
+                  :class="{ active: adminLecturerFilter === 'inactive' }"
+                  @click="adminLecturerFilter = 'inactive'"
+                >
+                  Unassigned ({{ lecturerWorkloadSummary.inactiveCount }})
+                </button>
+              </div>
+
+              <select v-model="adminLecturerSort" class="login-input login-select wl-sort-select" aria-label="Sort lecturer workload">
+                <option value="highest">Highest Teaching Hours</option>
+                <option value="lowest">Lowest Teaching Hours</option>
+                <option value="consecutive">Most Consecutive Hours</option>
+              </select>
+            </div>
+
+            <!-- Lecturer Workload List (Paginated 10 per page) -->
+            <div v-if="!filteredAdminLecturers.length" class="ana-empty-box">
+              No lecturers match your current search or filter.
+            </div>
+
+            <template v-else>
+              <div class="wl-page-meta">
+                Showing {{ adminLecturerRangeText }} lecturers
+              </div>
+
+              <div class="ana-rows">
+                <div
+                  v-for="lec in paginatedAdminLecturers"
+                  :key="lec.id"
+                  class="ana-row ana-clash-clickable wl-lec-card"
+                  @click="expandedLecturerId = (expandedLecturerId === lec.id ? null : lec.id)"
+                >
+                  <div class="wl-lec-head">
+                    <div class="ana-row-stack">
+                      <span class="ana-row-title">{{ lec.name }}</span>
+                      <span class="density-slot-sub">
+                        {{ lec.sectionsCount }} sections · {{ lec.coursesCount }} courses · {{ lec.consecutiveHours }}h max consecutive
+                      </span>
+                    </div>
+                    <div class="wl-lec-badges">
+                      <span class="ven-status-tag" :class="lec.isActive ? (lec.workloadCategory === 'Overloaded' ? 'tag-used' : 'tag-available') : 'tag-past'">
+                        {{ lec.isActive ? lec.weeklyHours + ' hrs/wk' : 'Unassigned' }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- Compact 5-day sparkline dots (Mon - Fri) -->
+                  <div class="wl-spark-row">
+                    <div v-for="d in lec.dailyHours" :key="lec.id + '-sp-' + d.day" class="wl-spark-item">
+                      <div class="wl-spark-track">
+                        <div
+                          class="wl-spark-fill"
+                          :style="{
+                            height: d.hours > 0 ? Math.min(100, d.hours * 22) + '%' : '0%',
+                            backgroundColor: lec.workloadCategory === 'Overloaded' ? '#D97706' : '#0077A8'
+                          }"
+                        ></div>
+                      </div>
+                      <span class="wl-spark-lbl">{{ d.day.charAt(0) }}</span>
+                    </div>
+                  </div>
+
+                  <!-- Expandable Individual Breakdown (US016 Flow 6) -->
+                  <div v-if="expandedLecturerId === lec.id" class="density-slot-detail" @click.stop>
+                    <template v-if="lec.isActive">
+                      <div class="wl-mini-days">
+                        <div v-for="d in lec.dailyHours" :key="lec.id + '-' + d.day" class="wl-mini-day-col">
+                          <span class="wl-mini-day-val">{{ d.hours }}h</span>
+                          <div class="wl-mini-day-track">
+                            <div class="wl-mini-day-fill" :style="{ height: Math.min(100, d.hours * 16) + '%' }"></div>
+                          </div>
+                          <span class="wl-mini-day-lbl">{{ d.day }}</span>
+                        </div>
+                      </div>
+
+                      <div v-if="lec.assignedCourses && lec.assignedCourses.length" class="density-class-list">
+                        <div v-for="c in lec.assignedCourses" :key="c.code" class="density-class-item">
+                          <div class="wl-lec-course-info">
+                            <span class="density-class-name">{{ c.code }} {{ c.name }}</span>
+                            <span class="density-slot-sub">Sec {{ c.sections.join(', ') }}</span>
+                          </div>
+                          <span class="density-class-count">{{ c.hours }}h</span>
+                        </div>
+                      </div>
+                    </template>
+                    <p v-else class="ana-clash-meta density-no-class-text">
+                      {{ (lec.sectionsCount > 0 || lec.coursesCount > 0)
+                        ? 'Unassigned (0 scheduled Mon–Fri teaching hours; has ' + lec.sectionsCount + ' unscheduled section/course)'
+                        : 'Unassigned (0 assigned sections or courses this semester)' }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pagination Controls -->
+              <div v-if="adminLecturerTotalPages > 1" class="wl-pagination">
+                <button
+                  type="button"
+                  class="wl-page-btn"
+                  :disabled="adminLecturerPage <= 1"
+                  @click="adminLecturerPage -= 1"
+                >
+                  Prev
+                </button>
+                <span class="wl-page-info">
+                  Page {{ adminLecturerPage }} of {{ adminLecturerTotalPages }}
+                </span>
+                <button
+                  type="button"
+                  class="wl-page-btn"
+                  :disabled="adminLecturerPage >= adminLecturerTotalPages"
+                  @click="adminLecturerPage += 1"
+                >
+                  Next
+                </button>
+              </div>
+            </template>
+          </template>
         </template>
 
         <!-- ==================== CLASH DETECTION (ALL ROLES) ==================== -->

@@ -792,12 +792,11 @@ const api = {
           s.kod_subjek &&
           s.seksyen !== undefined &&
           s.seksyen !== null &&
-          (!s.sesi || s.sesi === sesi) &&
-          (!s.semester || String(s.semester) === String(semester))
+          (!s.sesi || String(s.sesi).trim() === String(sesi).trim()) &&
+          (!s.semester || String(s.semester).trim() === String(semester).trim())
       );
       if (!activeSubjects.length) return [];
 
-      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
       const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
 
       const scheduleLists = await Promise.all(
@@ -814,7 +813,7 @@ const api = {
           // Group consecutive hours on the same day
           const byDay = {};
           slots.forEach((slot) => {
-            const dayKey = dayMap[Number(slot.hari)] || "mon";
+            const dayKey = this.mapTtmsDayToKey(slot.hari);
             const hour = Number(slot.masa) + 6; // masa 2 => 8:00
             const venue = (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA";
             if (!byDay[dayKey]) byDay[dayKey] = [];
@@ -1034,8 +1033,684 @@ const api = {
     if (role === "Admin") {
       return this.getStudentDensityAnalysis();
     }
-    // TODO (TEAMMATE): Fetch stat_lecturers_dayhours / subjek_seksyen for US015, US016, US017.
+    if (role === "Student" || role === "Lecturer") {
+      return this.getPersonalWorkloadAnalysis(role);
+    }
     return null;
+  },
+
+  /**
+   * US015 helper: Computes all personal timetable & workload metrics from
+   * schedule blocks strictly across Monday-Friday (school schedule rule).
+   */
+  calculatePersonalWorkload(blocks, role = "Student", meta = {}) {
+    const schoolDays = [
+      { key: "mon", day: "Mon", fullDay: "Monday" },
+      { key: "tue", day: "Tue", fullDay: "Tuesday" },
+      { key: "wed", day: "Wed", fullDay: "Wednesday" },
+      { key: "thu", day: "Thu", fullDay: "Thursday" },
+      { key: "fri", day: "Fri", fullDay: "Friday" }
+    ];
+    const allowedKeys = new Set(schoolDays.map((d) => d.key));
+    const chartPalette = ["#0077A8", "#001540", "#FEB254", "#2EB8AC", "#7C3AED", "#E11D48"];
+
+    const list = Array.isArray(blocks)
+      ? blocks.filter((b) => b && allowedKeys.has(String(b.day || b.dayKey || "").toLowerCase()))
+      : [];
+
+    const courseMap = {};
+    const sectionKeys = new Set();
+    const dayBucket = {};
+    schoolDays.forEach((d) => {
+      dayBucket[d.key] = {
+        sessions: [],
+        occupiedMap: {}
+      };
+    });
+
+    let minGridHour = 8;
+    let maxGridHour = 17;
+
+    list.forEach((b, idx) => {
+      const dKey = String(b.day || b.dayKey || "").toLowerCase();
+      const startHour = Number(b.startHour) || 8;
+      const durationHours = Math.max(1, Number(b.durationHours) || 1);
+      const endHour = startHour + durationHours;
+      const code = String(b.code || "COURSE").trim();
+      const courseName = String(b.courseName || b.title || code).replace(new RegExp(`^${code}\\s*`, "i"), "").trim() || code;
+      const section = String(b.section || "Section 01").trim();
+      const venue = String(b.venue || "TBA").trim();
+
+      if (startHour < minGridHour) minGridHour = startHour;
+      if (endHour - 1 > maxGridHour) maxGridHour = endHour - 1;
+
+      sectionKeys.add(`${code}::${section}`);
+
+      if (!courseMap[code]) {
+        courseMap[code] = {
+          code,
+          name: courseName,
+          sectionsSet: new Set(),
+          hours: 0,
+          sessions: 0
+        };
+      }
+      courseMap[code].sectionsSet.add(section);
+      courseMap[code].hours += durationHours;
+      courseMap[code].sessions += 1;
+
+      const sessionItem = {
+        id: b.id || `${code}-${dKey}-${startHour}-${idx}`,
+        code,
+        courseName,
+        section,
+        startHour,
+        endHour,
+        durationHours,
+        timeRange: `${this.formatHour24(startHour)} - ${this.formatHour24(endHour)}`,
+        venue,
+        studentsCount: b.studentsCount !== undefined && b.studentsCount !== null ? Number(b.studentsCount) : null
+      };
+      dayBucket[dKey].sessions.push(sessionItem);
+
+      for (let h = startHour; h < endHour; h++) {
+        if (!dayBucket[dKey].occupiedMap[h]) {
+          dayBucket[dKey].occupiedMap[h] = [];
+        }
+        dayBucket[dKey].occupiedMap[h].push(sessionItem);
+      }
+    });
+
+    // Cap grid bounds to a readable school day span
+    if (minGridHour < 7) minGridHour = 7;
+    if (maxGridHour > 20) maxGridHour = 20;
+
+    let weeklyHours = 0;
+    let totalGapHours = 0;
+    let totalSessions = 0;
+    let longestConsecutiveHours = 0;
+    let longestConsecutiveDay = "-";
+    let longestConsecutiveRange = "";
+
+    const dailyHours = schoolDays.map((d) => {
+      const bucket = dayBucket[d.key];
+      const sessions = bucket.sessions.slice().sort((a, b) => a.startHour - b.startHour || a.code.localeCompare(b.code));
+      const occupiedHours = Object.keys(bucket.occupiedMap)
+        .map((h) => Number(h))
+        .sort((a, b) => a - b);
+
+      const hours = occupiedHours.length;
+      weeklyHours += hours;
+      totalSessions += sessions.length;
+
+      // Consecutive unbroken hours on this day
+      let dayBestStreak = 0;
+      let dayBestStart = null;
+      let curStreak = 0;
+      let curStart = null;
+      for (let i = 0; i < occupiedHours.length; i++) {
+        const h = occupiedHours[i];
+        if (i === 0 || h !== occupiedHours[i - 1] + 1) {
+          curStreak = 1;
+          curStart = h;
+        } else {
+          curStreak += 1;
+        }
+        if (curStreak > dayBestStreak) {
+          dayBestStreak = curStreak;
+          dayBestStart = curStart;
+        }
+      }
+
+      const dayConsecutiveRange =
+        dayBestStreak > 0 && dayBestStart !== null
+          ? `${this.formatHour24(dayBestStart)} - ${this.formatHour24(dayBestStart + dayBestStreak)}`
+          : "";
+
+      if (dayBestStreak > longestConsecutiveHours) {
+        longestConsecutiveHours = dayBestStreak;
+        longestConsecutiveDay = d.day;
+        longestConsecutiveRange = dayConsecutiveRange;
+      }
+
+      // Free gap hours strictly between the first and last class of the day
+      const freeSlots = [];
+      let gap = 0;
+      if (occupiedHours.length > 1) {
+        const firstH = occupiedHours[0];
+        const lastH = occupiedHours[occupiedHours.length - 1];
+        let gapStart = null;
+        for (let h = firstH; h <= lastH; h++) {
+          if (!bucket.occupiedMap[h]) {
+            gap += 1;
+            if (gapStart === null) gapStart = h;
+          } else if (gapStart !== null) {
+            freeSlots.push({
+              startHour: gapStart,
+              endHour: h,
+              hours: h - gapStart,
+              label: `${this.formatHour24(gapStart)} - ${this.formatHour24(h)}`
+            });
+            gapStart = null;
+          }
+        }
+        if (gapStart !== null) {
+          freeSlots.push({
+            startHour: gapStart,
+            endHour: lastH + 1,
+            hours: lastH + 1 - gapStart,
+            label: `${this.formatHour24(gapStart)} - ${this.formatHour24(lastH + 1)}`
+          });
+        }
+      }
+      totalGapHours += gap;
+
+      // Hourly visual cells for the Weekly Schedule & Free-Gap Matrix
+      const firstOccupied = occupiedHours.length ? occupiedHours[0] : -1;
+      const lastOccupied = occupiedHours.length ? occupiedHours[occupiedHours.length - 1] : -1;
+      const timelineCells = [];
+      for (let h = minGridHour; h <= maxGridHour; h++) {
+        const slotSessions = bucket.occupiedMap[h] || [];
+        let status = "free";
+        if (slotSessions.length > 1) status = "clash";
+        else if (slotSessions.length === 1) status = "class";
+        else if (firstOccupied !== -1 && h > firstOccupied && h < lastOccupied) status = "gap";
+
+        timelineCells.push({
+          hour: h,
+          label: this.formatHourLabel(h),
+          status,
+          code: slotSessions[0] ? slotSessions[0].code : ""
+        });
+      }
+
+      return {
+        key: d.key,
+        day: d.day,
+        fullDay: d.fullDay,
+        hours,
+        gap,
+        freeSlots,
+        consecutiveHours: dayBestStreak,
+        consecutiveRange: dayConsecutiveRange,
+        sessionCount: sessions.length,
+        sessions,
+        timelineCells,
+        isBusiest: false,
+        isLightest: false
+      };
+    });
+
+    // Busiest and Lightest Day across Mon-Fri
+    const hourVals = dailyHours.map((d) => d.hours);
+    const maxHours = Math.max(...hourVals, 0);
+    const minHours = Math.min(...hourVals);
+
+    const busiestDays = [];
+    const lightestDays = [];
+    dailyHours.forEach((d) => {
+      if (maxHours > 0 && d.hours === maxHours) {
+        d.isBusiest = true;
+        busiestDays.push(d.day);
+      }
+      if (maxHours > 0 && minHours < maxHours && d.hours === minHours) {
+        d.isLightest = true;
+        lightestDays.push(d.day);
+      }
+    });
+
+    const formatDaySummary = (daysArr, hrs) => {
+      if (!daysArr.length) return "-";
+      if (daysArr.length <= 2) return `${daysArr.join(" & ")} (${hrs}h)`;
+      return `${daysArr[0]} +${daysArr.length - 1} (${hrs}h)`;
+    };
+
+    const courseBreakdown = Object.values(courseMap)
+      .sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code))
+      .map((c, idx) => ({
+        code: c.code,
+        name: c.name,
+        sections: c.sectionsSet.size,
+        sectionList: Array.from(c.sectionsSet),
+        hours: c.hours,
+        sessions: c.sessions,
+        pct: weeklyHours > 0 ? Math.round((c.hours / weeklyHours) * 100) : 0,
+        color: chartPalette[idx % chartPalette.length]
+      }));
+
+    // Attach course color back to daily sessions and timeline cells
+    const colorByCode = {};
+    courseBreakdown.forEach((c) => {
+      colorByCode[c.code] = c.color;
+    });
+    dailyHours.forEach((d) => {
+      d.sessions.forEach((s) => {
+        s.color = colorByCode[s.code] || "#0077A8";
+      });
+      d.timelineCells.forEach((cell) => {
+        if (cell.code && colorByCode[cell.code]) {
+          cell.color = colorByCode[cell.code];
+        }
+      });
+    });
+
+    const gridHours = [];
+    for (let h = minGridHour; h <= maxGridHour; h++) {
+      gridHours.push({ hour: h, label: this.formatHourLabel(h) });
+    }
+
+    const teachingDays = dailyHours.filter((d) => d.hours > 0).length;
+
+    return {
+      role,
+      sesi: meta.sesi || "",
+      semester: meta.semester || "",
+      source: meta.source || "live",
+      userId: meta.userId || "",
+      hasClasses: list.length > 0 && weeklyHours > 0,
+      weeklyHours,
+      averageDailyHours: Number((weeklyHours / 5).toFixed(1)),
+      totalCourses: courseBreakdown.length,
+      totalSections: sectionKeys.size,
+      totalSessions,
+      teachingDays,
+      totalGapHours,
+      longestConsecutiveHours,
+      longestConsecutiveDay,
+      longestConsecutiveRange,
+      busiestDay: busiestDays.length ? busiestDays[0] : "-",
+      busiestDayLabel: formatDaySummary(busiestDays, maxHours),
+      busiestHours: maxHours,
+      lightestDay: lightestDays.length ? lightestDays[0] : "-",
+      lightestDayLabel: formatDaySummary(lightestDays, minHours),
+      lightestHours: minHours,
+      dailyHours,
+      courseBreakdown,
+      gridHours
+    };
+  },
+
+  /**
+   * US015: Personal Timetable & Workload Analysis (Student / Lecturer)
+   * Always fetches live TTMS data via `getTimetable()`.
+   * If previewing with a Demo/Admin account (no personal classes in TTMS),
+   * resolves a real active Student/Lecturer ID directly from live TTMS instead of hardcoded data.
+   */
+  async getPersonalWorkloadAnalysis(role) {
+    if (!this.baseUrl) {
+      throw new Error("Unable to load workload analysis at the moment, please try again later");
+    }
+    const session = auth.getSession();
+    const isLecturer = role === "Lecturer";
+    const userId = String((isLecturer ? session.staffNo || session.username : session.username) || "").trim();
+    const demoIds = ["A23CS0001", "L1024", "ADM01", "ADMIN123"];
+    const looksWrongRoleId = isLecturer ? !/^\d+$/.test(userId) : /^\d+$/.test(userId);
+    const isPreviewAccount =
+      !userId ||
+      demoIds.includes(userId) ||
+      (session.role && session.role !== role) ||
+      looksWrongRoleId;
+
+    try {
+      const sem = await this.getActiveSessionSemester();
+      if (!sem || !sem.sesi) {
+        throw new Error("Missing active semester");
+      }
+
+      let blocks = [];
+      let resolvedId = userId;
+      let isLivePreview = false;
+
+      if (userId && !demoIds.includes(userId) && !looksWrongRoleId) {
+        blocks = await this.getTimetable(role, userId);
+        if (!Array.isArray(blocks)) blocks = [];
+      }
+
+      // If using Demo/Admin/role-switched account (or `pensyarah_subjek` returned no rows for a lecturer),
+      // derive real Mon-Fri blocks directly from live TTMS (`stat_lecturers_dayhours` + `subjek` for Lecturer,
+      // `pelajar` + `getTimetable` for Student). Zero hardcoded data.
+      if (!blocks.length && (isPreviewAccount || isLecturer)) {
+        if (isLecturer) {
+          const [stats, subjekRows] = await Promise.all([
+            this.cachedFetch(
+              `preview_stat_lecturers_${sem.sesi}_${sem.semester}`,
+              () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi: sem.sesi, semester: sem.semester })
+            ),
+            this.cachedFetch(
+              `subjek_map_${sem.sesi}_${sem.semester}`,
+              async () => {
+                const rows = await this.getJson("", { entity: "subjek", sesi: sem.sesi, semester: sem.semester });
+                const map = {};
+                if (Array.isArray(rows)) {
+                  rows.forEach((s) => {
+                    if (s && s.kod_subjek) map[String(s.kod_subjek).trim()] = String(s.nama_subjek || s.kod_subjek).trim();
+                  });
+                }
+                return map;
+              }
+            ).catch(() => ({}))
+          ]);
+
+          if (Array.isArray(stats) && stats.length) {
+            const matchesRow = (r) =>
+              r && String(r.no_pekerja || r.id || "").trim() === userId;
+            const hasWeekdayHours = (r) => {
+              if (!r || !(r.no_pekerja || r.id)) return false;
+              const sum =
+                Number(r.mon || 0) +
+                Number(r.tue || 0) +
+                Number(r.wed || 0) +
+                Number(r.thu || 0) +
+                Number(r.fri || 0);
+              if (sum > 0) return true;
+              const slots = r.jsonstr_dtseq ? this.parseJsonField(r.jsonstr_dtseq, []) : [];
+              return Array.isArray(slots) && slots.some((s) => s && Number(s.day) >= 2 && Number(s.day) <= 6);
+            };
+
+            let targetRow = (!isPreviewAccount || !looksWrongRoleId) ? stats.find(matchesRow) : null;
+            if ((!targetRow || !hasWeekdayHours(targetRow)) && isPreviewAccount) {
+              targetRow = stats.find(hasWeekdayHours);
+              if (targetRow) isLivePreview = true;
+            }
+
+            if (targetRow) {
+              resolvedId = String(targetRow.no_pekerja || targetRow.id || resolvedId).trim();
+              const rawSlots = targetRow.jsonstr_dtseq ? this.parseJsonField(targetRow.jsonstr_dtseq, []) : [];
+              const dayMap = { 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+              const slotBlocks = [];
+              if (Array.isArray(rawSlots)) {
+                rawSlots.forEach((slot, idx) => {
+                  if (!slot) return;
+                  const dayKey = dayMap[Number(slot.day)];
+                  if (!dayKey) return;
+                  const startHour = this.mapTtmsSlotToHour(slot.time);
+                  const subsec = String(slot.subsec || "").trim();
+                  const dashIdx = subsec.indexOf("-");
+                  const code = dashIdx >= 0 ? subsec.slice(0, dashIdx).trim() : subsec || "COURSE";
+                  const secRaw = dashIdx >= 0 ? subsec.slice(dashIdx + 1).trim() : "01";
+                  const secPad = /^\d+$/.test(secRaw) ? secRaw.padStart(2, "0") : secRaw;
+                  const courseName = (subjekRows && subjekRows[code]) || code;
+                  slotBlocks.push({
+                    id: `${code}-${secPad}-${dayKey}-${startHour}-${idx}`,
+                    day: dayKey,
+                    startHour,
+                    durationHours: 1,
+                    code,
+                    title: `${code} ${courseName}`.trim(),
+                    courseName,
+                    section: `Section ${secPad}`,
+                    venue: "TBA"
+                  });
+                });
+              }
+              blocks = this.mergeConsecutiveSlots(slotBlocks);
+            }
+          }
+        } else {
+          let adminSid = session.adminSessionId || (await this.refreshAdminSession());
+          if (adminSid) {
+            const students = await this.cachedFetch(
+              `preview_students_${sem.sesi}_${sem.semester}`,
+              () =>
+                this.getJson("", {
+                  entity: "pelajar",
+                  session_id: adminSid,
+                  sesi: sem.sesi,
+                  semester: sem.semester,
+                  limit: 25,
+                  offset: 0
+                })
+            );
+            if (Array.isArray(students)) {
+              const candidates = students.filter((s) => s && s.no_matrik && Number(s.bil_subjek || 0) > 0);
+              for (let i = 0; i < Math.min(candidates.length, 5); i++) {
+                const candId = String(candidates[i].no_matrik).trim();
+                const candBlocks = (await this.getTimetable("Student", candId)) || [];
+                if (candBlocks.length > 0) {
+                  resolvedId = candId;
+                  blocks = candBlocks;
+                  isLivePreview = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      return this.calculatePersonalWorkload(blocks, role, {
+        sesi: sem.sesi,
+        semester: sem.semester,
+        source: isLivePreview ? "live-preview" : "live",
+        userId: resolvedId
+      });
+    } catch (err) {
+      console.warn("[US015] Personal workload fetch failed:", err);
+      throw new Error("Unable to load workload analysis at the moment, please try again later");
+    }
+  },
+
+  /**
+   * US016: Faculty-Wide Lecturer Workload Analysis (Admin)
+   * Combines `stat_lecturers_dayhours` + `subjek_seksyen` + `pensyarah` (when adminSessionId is present).
+   * Counts Mon-Fri teaching workload only; Active vs Inactive is determined by assigned sections/courses.
+   */
+  async getFacultyLecturerWorkload(options = {}) {
+    if (!this.baseUrl) {
+      throw new Error("Failed to retrieve lecturer workload data, please try again later");
+    }
+    try {
+      const sem = await this.getActiveSessionSemester();
+      const sesi = sem.sesi;
+      const semester = sem.semester;
+      const cacheKey = `faculty_lecturer_workload_${sesi}_${semester}`;
+
+      return await this.cachedFetch(cacheKey, async () => {
+        const [statsRows, seksyenRows, lecturerRows] = await Promise.all([
+          this.getJson("", { entity: "stat_lecturers_dayhours", sesi, semester }),
+          this.getJson("", { entity: "subjek_seksyen", sesi, semester }).catch(() => []),
+          this.getLecturers().catch(() => [])
+        ]);
+
+        if (!Array.isArray(statsRows)) {
+          throw new Error("Invalid lecturer workload data");
+        }
+
+        // Build course & section metadata lookups from subjek_seksyen
+        const courseNameMap = {};
+        const sectionMetaMap = {};
+        if (Array.isArray(seksyenRows)) {
+          seksyenRows.forEach((course) => {
+            if (!course || !course.kod_subjek) return;
+            const code = String(course.kod_subjek).trim();
+            courseNameMap[code] = String(course.nama_subjek || code).trim();
+            const secList = Array.isArray(course.seksyen_list) ? course.seksyen_list : [];
+            secList.forEach((sec) => {
+              if (!sec) return;
+              const secNo = String(sec.seksyen ?? "").trim();
+              const rawName = typeof sec.pensyarah === "string"
+                ? sec.pensyarah
+                : (sec.pensyarah && (sec.pensyarah.nama || sec.pensyarah.pensyarah)) || "";
+              const key = `${code}-${secNo}`;
+              sectionMetaMap[key] = {
+                lecturerName: String(rawName || "").trim(),
+                studentsCount: Number(sec.bil_pelajar || 0)
+              };
+            });
+          });
+        }
+
+        // Build master directory lookup from protected pensyarah endpoint (includes inactive/unassigned)
+        const dirById = {};
+        if (Array.isArray(lecturerRows)) {
+          lecturerRows.forEach((l) => {
+            if (!l || !l.id) return;
+            dirById[String(l.id).trim()] = l;
+          });
+        }
+
+        const statsById = {};
+        statsRows.forEach((row) => {
+          if (!row) return;
+          const id = String(row.no_pekerja || row.id || "").trim();
+          if (id) statsById[id] = row;
+        });
+
+        const allIds = Array.from(new Set([...Object.keys(dirById), ...Object.keys(statsById)]));
+        const dayMap = { 2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri" };
+        const dayOrder = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+        const lecturers = allIds.map((id) => {
+          const dir = dirById[id] || null;
+          const stat = statsById[id] || null;
+          const slots = stat && stat.jsonstr_dtseq ? this.parseJsonField(stat.jsonstr_dtseq, []) : [];
+
+          const dayHoursMap = { Mon: new Set(), Tue: new Set(), Wed: new Set(), Thu: new Set(), Fri: new Set() };
+          const subsecSet = new Set();
+          const courseMap = {};
+          let fallbackNameFromSection = "";
+
+          if (Array.isArray(slots)) {
+            slots.forEach((slot) => {
+              if (!slot) return;
+              const dayKey = dayMap[Number(slot.day)];
+              if (!dayKey) return; // Mon-Fri school schedule only (exclude Sun=1, Sat=7)
+
+              const hour = this.mapTtmsSlotToHour(slot.time);
+              if (hour >= 7 && hour <= 22) {
+                dayHoursMap[dayKey].add(hour);
+              }
+
+              const subsec = String(slot.subsec || "").trim();
+              if (subsec) {
+                subsecSet.add(subsec);
+                const dashIdx = subsec.indexOf("-");
+                const code = dashIdx >= 0 ? subsec.slice(0, dashIdx).trim() : subsec;
+                const sec = dashIdx >= 0 ? subsec.slice(dashIdx + 1).trim() : "";
+                const secMeta = sectionMetaMap[subsec] || sectionMetaMap[`${code}-${sec.replace(/^0+/, "")}`];
+
+                if (!fallbackNameFromSection && secMeta && secMeta.lecturerName) {
+                  fallbackNameFromSection = secMeta.lecturerName;
+                }
+
+                if (!courseMap[code]) {
+                  courseMap[code] = {
+                    code,
+                    name: courseNameMap[code] || code,
+                    sectionsSet: new Set(),
+                    hours: 0,
+                    studentsCount: 0
+                  };
+                }
+                if (sec) courseMap[code].sectionsSet.add(sec.padStart(2, "0"));
+                courseMap[code].hours += 1;
+              }
+            });
+          }
+
+          // Compute Mon-Fri daily hours & max consecutive hours
+          let weeklyHours = 0;
+          let maxConsecutive = 0;
+          const dailyHours = dayOrder.map((day) => {
+            const hrsArr = Array.from(dayHoursMap[day]).sort((a, b) => a - b);
+            const hrs = hrsArr.length;
+            weeklyHours += hrs;
+
+            let streak = 0;
+            for (let i = 0; i < hrsArr.length; i++) {
+              streak = i > 0 && hrsArr[i] === hrsArr[i - 1] + 1 ? streak + 1 : 1;
+              if (streak > maxConsecutive) maxConsecutive = streak;
+            }
+            return { day, hours: hrs };
+          });
+
+          const assignedCourses = Object.values(courseMap)
+            .sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code))
+            .map((c) => {
+              const sections = Array.from(c.sectionsSet).sort();
+              let students = 0;
+              sections.forEach((sec) => {
+                const m = sectionMetaMap[`${c.code}-${sec}`] || sectionMetaMap[`${c.code}-${sec.replace(/^0+/, "")}`];
+                if (m) students += m.studentsCount;
+              });
+              return {
+                code: c.code,
+                name: c.name,
+                sections,
+                hours: c.hours,
+                studentsCount: students,
+                label: sections.length ? `${c.code} (Sec ${sections.join(", ")})` : c.code
+              };
+            });
+
+          const sectionsCount = subsecSet.size || Number((dir && dir.sectionsCount) || 0);
+          const coursesCount = assignedCourses.length || Number((dir && dir.subjectsCount) || 0);
+          const isActive = weeklyHours > 0;
+
+          const name =
+            (dir && dir.name) ||
+            (stat && (stat.nama || stat.name)) ||
+            fallbackNameFromSection ||
+            `Staff #${id}`;
+          const department =
+            (dir && dir.department) ||
+            (stat && stat.kod_jabatan && stat.kod_jabatan !== "-" ? stat.kod_jabatan : "FSKSM");
+
+          const workloadCategory = !isActive
+            ? "Unassigned"
+            : weeklyHours > 14
+            ? "Overloaded"
+            : "Balanced";
+
+          return {
+            id,
+            name,
+            department,
+            weeklyHours,
+            sectionsCount,
+            coursesCount,
+            consecutiveHours: maxConsecutive,
+            isActive,
+            status: isActive ? "Active" : "Inactive",
+            workloadCategory,
+            dailyHours,
+            assignedCourses,
+            courses: assignedCourses.map((c) => c.label)
+          };
+        });
+
+        lecturers.sort((a, b) => b.weeklyHours - a.weeklyHours || a.name.localeCompare(b.name));
+
+        const activeLecturers = lecturers.filter((l) => l.isActive);
+        const inactiveLecturers = lecturers.filter((l) => !l.isActive);
+        const overloadedLecturers = lecturers.filter((l) => l.workloadCategory === "Overloaded");
+        const balancedLecturers = lecturers.filter((l) => l.workloadCategory === "Balanced");
+        const totalWeeklyHours = activeLecturers.reduce((sum, l) => sum + l.weeklyHours, 0);
+        const avgWeeklyHours = activeLecturers.length
+          ? Number((totalWeeklyHours / activeLecturers.length).toFixed(1))
+          : 0;
+        const maxWeeklyHours = lecturers.length ? Math.max(...lecturers.map((l) => l.weeklyHours)) : 0;
+
+        return {
+          sesi,
+          semester,
+          lecturers,
+          summary: {
+            totalLecturers: lecturers.length,
+            activeCount: activeLecturers.length,
+            inactiveCount: inactiveLecturers.length,
+            overloadedCount: overloadedLecturers.length,
+            balancedCount: balancedLecturers.length,
+            avgWeeklyHours,
+            maxWeeklyHours,
+            totalWeeklyHours
+          }
+        };
+      }, options);
+    } catch (err) {
+      console.warn("[US016] Failed to load lecturer workload:", err);
+      throw new Error("Failed to retrieve lecturer workload data, please try again later");
+    }
   },
 
   /**
