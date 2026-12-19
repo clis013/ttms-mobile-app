@@ -39,6 +39,28 @@ const api = {
   // In-memory cache + in-flight request deduplication for fetch-once data
   _cache: {},
   _pending: {},
+  _dataListeners: [],
+
+  // Subscribe to timetable/venue updates so proactive clash detection re-runs automatically
+  onDataUpdated(listener) {
+    if (typeof listener === "function" && !this._dataListeners.includes(listener)) {
+      this._dataListeners.push(listener);
+    }
+  },
+
+  offDataUpdated(listener) {
+    this._dataListeners = this._dataListeners.filter((fn) => fn !== listener);
+  },
+
+  emitDataUpdated(source) {
+    for (let i = 0; i < this._dataListeners.length; i++) {
+      try {
+        this._dataListeners[i](source);
+      } catch (err) {
+        console.warn("[TTMS API] Data update listener error:", err);
+      }
+    }
+  },
 
   // TEMPORARY TEST DATE OVERRIDE ("YYYY-MM-DD"): set to null to use real system date
   testDateOverride: "2026-12-17",
@@ -854,6 +876,7 @@ const api = {
 
       const result = scheduleLists.flat();
       console.log("[TTMS Timetable]", { sesi, semester, id, count: result.length, result });
+      this.emitDataUpdated("timetable");
       return result;
     });
   },
@@ -883,7 +906,7 @@ const api = {
         kod_fakulti: "FSKSM"
       });
       if (!Array.isArray(rows)) return [];
-      return rows.map((r) => {
+      const mappedVenues = rows.map((r) => {
         const code = String(r.kod_ruang || "");
         const isN28a = code.toUpperCase().includes("N28A");
         return {
@@ -899,6 +922,8 @@ const api = {
           available: true
         };
       });
+      this.emitDataUpdated("venues");
+      return mappedVenues;
     });
   },
 
@@ -987,6 +1012,7 @@ const api = {
         });
         if (current) blocks.push(current);
       });
+      this.emitDataUpdated("venue_schedule");
       return blocks;
     });
   },
@@ -1081,7 +1107,10 @@ const api = {
       if (!Array.isArray(rows)) {
         throw new Error("Invalid student density data received.");
       }
-      return this.calculateStudentDensity(rows, sesi, semester);
+      this._cache[`raw_stat_students_${sesi}_${semester}`] = rows;
+      const density = this.calculateStudentDensity(rows, sesi, semester);
+      this.emitDataUpdated("student_density");
+      return density;
     }, options);
   },
 
