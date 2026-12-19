@@ -49,8 +49,6 @@
 
         <venue-list-page v-else-if="route.name === 'venues'" ref="venueListPage"></venue-list-page>
 
-        <star-page v-else-if="route.name === 'star'" :current-role="currentRole" @navigate="navigate"></star-page>
-
         <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole"
           :route-params="route.params"></analysis-page>
 
@@ -75,7 +73,7 @@
       </button>
     </div>
 
-    <!-- BOTTOM NAVIGATION BAR: Shows Home, Star, Analysis, and Profile icons (hidden on Login page) -->
+    <!-- BOTTOM NAVIGATION BAR: Shows Home, Timetable, Analysis, and Profile icons (hidden on Login page) -->
     <bottom-nav v-if="route.name !== 'login'" :current-route="route.name" @navigate="navigate"></bottom-nav>
   </div>
 

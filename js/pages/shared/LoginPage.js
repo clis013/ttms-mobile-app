@@ -11,44 +11,27 @@ export default {
   data() {
     return {
       // Reactive form fields bound to the HTML inputs via v-model
-      selectedRole: "Student",
       username: "",
       password: "",
       showPassword: false,
       loading: false,
-      errorMessage: "",
-      roles: ["Student", "Lecturer", "Admin"]
+      errorMessage: ""
     };
   },
   methods: {
-    // Helper button for quick testing: fills in sample ID & password for the chosen role
-    fillDemoCredentials() {
-      const defaults = {
-        Student: "A23CS0001",
-        Lecturer: "L1024",
-        Admin: "ADM01"
-      };
-      this.username = defaults[this.selectedRole] || "A23CS0001";
-      this.password = "demo1234";
-      this.errorMessage = "";
-    },
-
     // Runs when user clicks "Login": validates inputs, calls auth.login(), and opens Home
     async submitLogin() {
       if (!this.username.trim() || !this.password.trim()) {
-        this.errorMessage = "Please enter your ID and password (or use Demo Fill).";
+        this.errorMessage = "Please enter your ID and password.";
         return;
       }
 
       this.errorMessage = "";
       this.loading = true;
       try {
-        // CURRENT: Calls `auth.login()` (supports offline Quick Fill Demo + real 2-step TTMS login).
-        // WHAT TO CHANGE (Vera): Test real Matric/Staff ID & Admin logins and adjust error/role mapping in auth.js if needed.
         const session = await auth.login(
           this.username.trim(),
-          this.password,
-          this.selectedRole
+          this.password
         );
         this.$emit("login-success", session);
       } catch (err) {
@@ -58,7 +41,7 @@ export default {
       }
     }
   },
-  // HTML UI OUTPUT: Top maroon logo section + rounded Login form card
+  // HTML UI OUTPUT: Top brand logo section + rounded Login form card
   template: `
     <section class="login-page">
       <!-- Top Brand / System Logo Section -->
@@ -112,10 +95,6 @@ export default {
 
           <button type="submit" class="login-submit-btn" :disabled="loading">
             {{ loading ? 'Signing in...' : 'Login' }}
-          </button>
-
-          <button type="button" class="login-demo-btn" @click="fillDemoCredentials">
-            Quick Fill Demo ({{ selectedRole }})
           </button>
         </form>
       </div>
