@@ -15,8 +15,8 @@ export default {
       filterMenuOpen: false,
       // Check Availability tab state
       availWeekType: "lecture",
-      availCustomStart: "2026-12-14",
-      availCustomEnd: "2026-12-18",
+      availCustomStart: "",
+      availCustomEnd: "",
       availDay: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][api.getNow().getDay()] || "thu",
       availSelectedSlots: [2, 3], // Default: 08:00 AM - 09:50 AM
       availChecked: false,
@@ -63,7 +63,8 @@ export default {
       selectedDayIndex: api.getTodayWeekdayIndex(),
       hours: [
         "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
-        "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
+        "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
+        "20:00", "21:00", "22:00", "23:00"
       ],
       weekDays: api.getCurrentWeekDays(),
       venueSchedules: {},
@@ -78,6 +79,19 @@ export default {
 
     selectedDay() {
       return this.weekDays[this.selectedDayIndex] || this.weekDays[0];
+    },
+
+    currentWeekRange() {
+      const now = api.getNow();
+      const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+      const saturday = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + 6);
+      const fmt = (dt) => {
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, "0");
+        const d = String(dt.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      };
+      return `${fmt(sunday)} \u2194 ${fmt(saturday)}`;
     },
 
     selectedVenueEvents() {
@@ -117,6 +131,16 @@ export default {
     }
   },
   mounted() {
+    // Initialize custom date range to current Mon-Fri week
+    const now = api.getNow();
+    const diffToMon = now.getDay() === 0 ? 1 : 1 - now.getDay();
+    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
+    const fmt = (dt) =>
+      `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    this.availCustomStart = fmt(mon);
+    this.availCustomEnd = fmt(fri);
+
     // CURRENT: Displays sample `venues` with working search, block filter, and Available/Used status tags.
     // WHAT TO CHANGE (ZhiHui):
     //   1. Implement `api.getVenues()` using `?entity=ruang&kod_fakulti=FSKSM` + fresh `?entity=jadual_ruang`
@@ -393,7 +417,7 @@ export default {
                   <input type="radio" v-model="availWeekType" value="current" @change="availChecked = false" />
                   <div>
                     <span class="ven-week-title">Current Week</span>
-                    <span class="ven-week-sub">2026-11-29 &harr; 2026-12-05</span>
+                    <span class="ven-week-sub">{{ currentWeekRange }}</span>
                   </div>
                 </label>
 
