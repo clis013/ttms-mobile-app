@@ -37,21 +37,9 @@ export default {
     clashDemoMode: {
       type: Boolean,
       default: false
-    },
-    lecturerWorkloadData: {
-      type: Object,
-      default: null
-    },
-    lecturerWorkloadLoading: {
-      type: Boolean,
-      default: false
-    },
-    lecturerWorkloadError: {
-      type: String,
-      default: ""
     }
   },
-  emits: ["refresh-clashes", "toggle-clash-demo", "load-lecturer-workload"],
+  emits: ["refresh-clashes", "toggle-clash-demo"],
   data() {
     return {
       activeTab: "workload",
@@ -121,6 +109,9 @@ export default {
       adminLecturerPage: 1,
       adminLecturerPageSize: 10,
       expandedLecturerId: null,
+      pendingLecturerTarget: null,
+      lecturerWorkloadLoading: false,
+      lecturerWorkloadError: "",
       lecturerWorkloadSummary: {
         totalLecturers: 0,
         activeCount: 0,
@@ -747,6 +738,19 @@ export default {
           if (params.clashType && ["student", "lecturer", "venue"].includes(params.clashType)) {
             this.adminClashType = params.clashType;
           }
+        } else if (params && params.tab === "lecturer" && this.currentRole === "Admin") {
+          this.activeTab = "lecturer";
+          if (params.lecturerName) {
+            this.adminLecturerSearch = params.lecturerName;
+            this.adminLecturerFilter = "all";
+            this.adminLecturerRangeFilter = "";
+            this.adminLecturerPage = 1;
+            this.pendingLecturerTarget = {
+              id: params.lecturerId != null ? String(params.lecturerId) : "",
+              name: String(params.lecturerName || "").trim()
+            };
+            this.$nextTick(() => this.applyPendingLecturerTarget());
+          }
         }
       }
     },
@@ -759,21 +763,6 @@ export default {
       this.adminDensityFilterOpen = false;
       this.loadAnalysisData();
       this.$nextTick(() => this.drawActiveChart());
-    },
-    lecturerWorkloadData: {
-      immediate: true,
-      handler(result) {
-        if (result && Array.isArray(result.lecturers)) {
-          this.adminLecturerWorkload = result.lecturers;
-          this.lecturerWorkloadSummary = result.summary || this.lecturerWorkloadSummary;
-          this.$nextTick(() => this.drawActiveChart());
-        }
-      }
-    },
-    lecturerWorkloadLoading(isLoading) {
-      if (!isLoading) {
-        this.$nextTick(() => this.drawActiveChart());
-      }
     },
     activeTab(newTab) {
       this.chartReady = false;
@@ -817,9 +806,15 @@ export default {
     }
   },
   mounted() {
-    this.activeTab = this.tabs[0].id;
+    const requestedTab = this.routeParams && this.routeParams.tab;
+    this.activeTab = (requestedTab && this.tabs.some((t) => t.id === requestedTab))
+      ? requestedTab
+      : this.tabs[0].id;
     this.loadAnalysisData();
-    this.$nextTick(() => this.drawActiveChart());
+    this.$nextTick(() => {
+      this.applyPendingLecturerTarget();
+      this.drawActiveChart();
+    });
     this.onResize = () => this.drawActiveChart();
     window.addEventListener("resize", this.onResize);
   },
@@ -840,6 +835,22 @@ export default {
     },
     selectTab(tabId) {
       this.activeTab = tabId;
+    },
+
+    applyPendingLecturerTarget() {
+      if (!this.pendingLecturerTarget || !this.adminLecturerWorkload.length) return;
+      const list = this.filteredAdminLecturers;
+      if (!list.length) return;
+      const targetId = this.pendingLecturerTarget.id;
+      const targetName = this.pendingLecturerTarget.name.toLowerCase();
+      const match =
+        (targetId && list.find((lec) => String(lec.id) === targetId)) ||
+        (targetName && list.find((lec) => String(lec.name || "").trim().toLowerCase() === targetName)) ||
+        list[0];
+      if (match) {
+        this.expandedLecturerId = match.id;
+        this.pendingLecturerTarget = null;
+      }
     },
 
     async loadCourseEnrollment() {
@@ -998,15 +1009,32 @@ export default {
       }
     },
 
-    loadFacultyLecturerWorkload(forceRefresh = false) {
-      if (!forceRefresh && this.lecturerWorkloadData && Array.isArray(this.lecturerWorkloadData.lecturers)) {
-        this.adminLecturerWorkload = this.lecturerWorkloadData.lecturers;
-        this.lecturerWorkloadSummary = this.lecturerWorkloadData.summary || this.lecturerWorkloadSummary;
-        this.$nextTick(() => this.drawActiveChart());
+    async loadFacultyLecturerWorkload(forceRefresh = false) {
+      if (!forceRefresh && this.adminLecturerWorkload.length) {
+        this.$nextTick(() => {
+          this.applyPendingLecturerTarget();
+          this.drawActiveChart();
+        });
         return;
       }
+      this.lecturerWorkloadLoading = true;
+      this.lecturerWorkloadError = "";
       this.chartReady = false;
-      this.$emit("load-lecturer-workload", forceRefresh);
+      try {
+        const result = await api.getFacultyLecturerWorkload({ forceRefresh });
+        if (result && Array.isArray(result.lecturers)) {
+          this.adminLecturerWorkload = result.lecturers;
+          this.lecturerWorkloadSummary = result.summary || this.lecturerWorkloadSummary;
+        }
+      } catch (err) {
+        this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
+      } finally {
+        this.lecturerWorkloadLoading = false;
+        this.$nextTick(() => {
+          this.applyPendingLecturerTarget();
+          this.drawActiveChart();
+        });
+      }
     },
 
     drawSecondaryChart() {
