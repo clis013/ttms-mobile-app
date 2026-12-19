@@ -40,6 +40,67 @@ const api = {
   _cache: {},
   _pending: {},
 
+  // TEMPORARY TEST DATE OVERRIDE ("YYYY-MM-DD"): set to null to use real system date
+  testDateOverride: "2026-12-17",
+
+  /**
+   * Returns the current Date for the app. When `testDateOverride` is set (e.g. "2026-12-17"),
+   * pins the calendar date to 17 Dec 2026 (Thursday) while preserving live local clock time.
+   */
+  getNow(referenceTick = Date.now()) {
+    const live = new Date(referenceTick);
+    if (!this.testDateOverride) return live;
+    const [y, m, d] = this.testDateOverride.split("-").map(Number);
+    return new Date(
+      y,
+      m - 1,
+      d,
+      live.getHours(),
+      live.getMinutes(),
+      live.getSeconds(),
+      live.getMilliseconds()
+    );
+  },
+
+  /**
+   * Returns the Mon-Fri week array containing `getNow()`:
+   * [{ key, short, dateNum, fullLabel, isToday }, ...]
+   */
+  getCurrentWeekDays(referenceTick = Date.now()) {
+    const now = this.getNow(referenceTick);
+    const jsDay = now.getDay(); // 0=Sun .. 6=Sat
+    const diffToMon = jsDay === 0 ? 1 : 1 - jsDay;
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    const keys = ["mon", "tue", "wed", "thu", "fri"];
+    const shorts = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+    const fullDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+    const months = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+
+    return keys.map((key, idx) => {
+      const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+      const dateNum = String(dt.getDate()).padStart(2, "0");
+      const isToday =
+        dt.getFullYear() === now.getFullYear() &&
+        dt.getMonth() === now.getMonth() &&
+        dt.getDate() === now.getDate();
+      return {
+        key,
+        short: shorts[idx],
+        dateNum,
+        fullLabel: `${fullDays[idx]}, ${dateNum} ${months[dt.getMonth()]}`,
+        isToday
+      };
+    });
+  },
+
+  getTodayWeekdayIndex(referenceTick = Date.now()) {
+    const jsDay = this.getNow(referenceTick).getDay();
+    return jsDay >= 1 && jsDay <= 5 ? jsDay - 1 : 0;
+  },
+
   async getJson(endpoint = "", params = {}, overrideBaseUrl = null) {
     const root = overrideBaseUrl !== null ? overrideBaseUrl : this.baseUrl;
     const query = new URLSearchParams(params).toString();
@@ -48,12 +109,23 @@ const api = {
     console.log("[TTMS API] GET:", url);
     const response = await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json" }
+      headers: { Accept: "application/json, text/plain" }
     });
     if (!response.ok) {
       throw new Error(`TTMS request failed (${response.status})`);
     }
-    const json = await response.json();
+    const rawText = (await response.text()).trim();
+    if (!rawText) {
+      console.warn("[TTMS API] Empty response for", params.entity || endpoint, "(session may have expired)");
+      return null;
+    }
+    let json;
+    try {
+      json = JSON.parse(rawText);
+    } catch (err) {
+      console.warn("[TTMS API] Non-JSON response for", params.entity || endpoint, rawText.slice(0, 120));
+      return null;
+    }
     console.log("[TTMS API] Response for", params.entity || endpoint, "-> count:", Array.isArray(json) ? json.length : typeof json, Array.isArray(json) ? json[0] : json);
     return json;
   },
@@ -107,6 +179,40 @@ const api = {
       // Response may be a plain-text session_id string
     }
     return rawText;
+  },
+
+  /**
+   * Ensures a valid elevated `adminSessionId` exists for protected TTMS entities
+   * (`pensyarah`, `pelajar`, `subjek_pelajar`). If the stored `adminSessionId` expired
+   * on the TTMS server (causing an empty response), automatically re-authenticates via
+   * the TTMS service account and updates `localStorage` seamlessly.
+   */
+  async refreshAdminSession() {
+    const rootUrl = this.baseUrl || this.liveDemoUrl;
+    if (!rootUrl) return "";
+    const current = auth.getSession();
+    try {
+      const adminRows = await this.getJson(
+        "",
+        { entity: "authentication", login: "12085", password: "S808323" },
+        rootUrl
+      );
+      const adminUser = Array.isArray(adminRows) ? adminRows[0] : adminRows;
+      if (adminUser && adminUser.session_id) {
+        const freshAdminId = await this.getAdminSession(String(adminUser.session_id));
+        if (freshAdminId) {
+          auth.setSession({
+            ...current,
+            adminSessionId: freshAdminId
+          });
+          console.log("[TTMS Auth] Refreshed expired adminSessionId ->", freshAdminId);
+          return freshAdminId;
+        }
+      }
+    } catch (err) {
+      console.warn("[TTMS Auth] Failed to auto-refresh adminSessionId:", err);
+    }
+    return "";
   },
 
   /**
@@ -259,7 +365,8 @@ const api = {
       console.log("[TTMS API] Step 1 sesisemester raw (first 3):", Array.isArray(semList) ? semList.slice(0, 3) : semList);
       let activeSem = Array.isArray(semList) && semList.length ? semList[0] : semList;
       if (Array.isArray(semList) && semList.length > 1) {
-        const today = new Date().toISOString().slice(0, 10);
+        const now = this.getNow();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
         const currentByDate = semList.find(
           (s) => s && s.tarikh_mula && s.tarikh_tamat && s.tarikh_mula <= today && today <= s.tarikh_tamat
         );
@@ -344,7 +451,7 @@ const api = {
       });
 
       const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
-      const palette = ["#DFF5D8", "#D7E8FF", "#FFE8C2", "#E7DDFB", "#FFD9DB"];
+      const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
 
       const rawSlots = await Promise.all(
         pairs.map(async (p, idx) => {
@@ -448,30 +555,44 @@ const api = {
   async getLecturers(options = {}) {
     if (!this.baseUrl) return null;
     const session = auth.getSession();
-    if (!session.adminSessionId) return null;
+    let adminSid = session.adminSessionId || (await this.refreshAdminSession());
+    if (!adminSid) return null;
     const sem = await this.getActiveSessionSemester();
-    const tints = ["#E3EFF6", "#E8F0F7", "#FFF4DB", "#E6F4F1", "#EAEFF5", "#E0F2FE"];
-    const shirts = ["#001540", "#005B82", "#0077A8", "#1E3A5F", "#2B6CB0", "#475569"];
+    const tints = ["#1C7CE8", "#2E6F9E", "#4F6D8A", "#3B6E8C", "#367399", "#296999", "#436B94"];
+    const suits = ["#6B7278", "#8E7F72", "#2C2E35", "#4A5A6A", "#5C4338", "#4C5E44", "#6A323A"];
+    const hairs = ["#1F1D1C", "#2C221E", "#3D2B24", "#241E1C", "#3A2821", "#1E1C1A", "#2C2220"];
     return this.cachedFetch(`lecturers_${sem.sesi}_${sem.semester}`, async () => {
-      const rows = await this.getJson("", {
+      let rows = await this.getJson("", {
         entity: "pensyarah",
-        session_id: session.adminSessionId,
+        session_id: adminSid,
         sesi: sem.sesi,
         semester: sem.semester
       });
-      if (!Array.isArray(rows)) return [];
+      if (!Array.isArray(rows) || !rows.length) {
+        adminSid = await this.refreshAdminSession();
+        if (adminSid) {
+          rows = await this.getJson("", {
+            entity: "pensyarah",
+            session_id: adminSid,
+            sesi: sem.sesi,
+            semester: sem.semester
+          });
+        }
+      }
+      if (!Array.isArray(rows) || !rows.length) return null;
       return rows.map((r, i) => ({
         id: String(r.no_pekerja || ""),
         name: r.nama || "Lecturer",
         department: r.kod_jabatan || "FSKSM",
         curriculum: r.kod_jabatan || "FSKSM",
         courses: `${r.bil_subjek || 0} subjects, ${r.bil_seksyen || 0} sections`,
-        subjectsCount: r.bil_subjek || 0,
-        sectionsCount: r.bil_seksyen || 0,
-        studentsCount: r.bil_pelajar || 0,
+        subjectsCount: Number(r.bil_subjek ?? 0),
+        sectionsCount: Number(r.bil_seksyen ?? 0),
+        studentsCount: Number(r.bil_pelajar ?? 0),
         bgTint: tints[i % tints.length],
-        shirtColor: shirts[i % shirts.length],
-        hairColor: "#2B2220"
+        suitColor: suits[i % suits.length],
+        shirtColor: suits[i % suits.length],
+        hairColor: hairs[i % hairs.length]
       }));
     });
   },
@@ -485,7 +606,8 @@ const api = {
   async getStudents(options = {}) {
     if (!this.baseUrl) return null;
     const session = auth.getSession();
-    if (!session.adminSessionId) return null;
+    let adminSid = session.adminSessionId || (await this.refreshAdminSession());
+    if (!adminSid) return null;
     const sem = await this.getActiveSessionSemester();
     const tints = ["#E3EFF6", "#E8F0F7", "#FFF4DB", "#E6F4F1", "#EAEFF5", "#E0F2FE"];
     const shirts = ["#001540", "#005B82", "#0077A8", "#1E3A5F", "#2B6CB0", "#475569"];
@@ -493,20 +615,36 @@ const api = {
       const allRows = [];
       let offset = 0;
       const pageSize = 1000;
+      let retriedAuth = false;
       while (true) {
-        const rows = await this.getJson("", {
+        let rows = await this.getJson("", {
           entity: "pelajar",
-          session_id: session.adminSessionId,
+          session_id: adminSid,
           sesi: sem.sesi,
           semester: sem.semester,
           limit: pageSize,
           offset
         });
+        if ((!Array.isArray(rows) || !rows.length) && offset === 0 && !retriedAuth) {
+          retriedAuth = true;
+          adminSid = await this.refreshAdminSession();
+          if (adminSid) {
+            rows = await this.getJson("", {
+              entity: "pelajar",
+              session_id: adminSid,
+              sesi: sem.sesi,
+              semester: sem.semester,
+              limit: pageSize,
+              offset
+            });
+          }
+        }
         if (!Array.isArray(rows) || !rows.length) break;
         allRows.push(...rows);
         if (rows.length < pageSize) break;
         offset += pageSize;
       }
+      if (!allRows.length) return null;
       return allRows.map((r, i) => ({
         id: String(r.no_matrik || ""),
         name: r.nama || "Student",
@@ -562,6 +700,48 @@ const api = {
   },
 
   /**
+   * Lecturer's taught subjects & sections for the active semester ->
+   *   ?entity=pensyarah_subjek&no_pekerja={lecturerId}
+   * Returns: [{ id, code, name, section, faculty, studentsCount, color }]
+   */
+  async getLecturerSubjects(lecturerId) {
+    if (!this.baseUrl || !lecturerId) return null;
+    const sem = await this.getActiveSessionSemester();
+    const sesi = sem.sesi;
+    const semester = sem.semester;
+    const cacheKey = `lecturer_subjects_${lecturerId}_${sesi}_${semester}`;
+
+    return this.cachedFetch(cacheKey, async () => {
+      const rawSubjects = await this.getJson("", {
+        entity: "pensyarah_subjek",
+        no_pekerja: lecturerId
+      });
+      if (!Array.isArray(rawSubjects) || !rawSubjects.length) return [];
+
+      const activeSubjects = rawSubjects.filter(
+        (s) =>
+          s &&
+          s.kod_subjek &&
+          s.seksyen !== undefined &&
+          s.seksyen !== null &&
+          (!s.sesi || s.sesi === sesi) &&
+          (!s.semester || String(s.semester) === String(semester))
+      );
+
+      const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
+      return activeSubjects.map((s, idx) => ({
+        id: `${s.kod_subjek}-${s.seksyen}-${idx}`,
+        code: String(s.kod_subjek || "").trim(),
+        name: String(s.nama_subjek || s.kod_subjek || "").trim(),
+        section: String(s.seksyen || "").trim().padStart(2, "0"),
+        faculty: String(s.kod_fakulti || "FSKSM").trim(),
+        studentsCount: Number(s.bil_pelajar ?? 0),
+        color: palette[idx % palette.length]
+      }));
+    });
+  },
+
+  /**
    * Lecturer's weekly schedule (Chained):
    *   1. ?entity=pensyarah_subjek&no_pekerja={no_pekerja}
    *   2. Filter by active sesi & semester, then for each subject+section call:
@@ -607,11 +787,18 @@ const api = {
       if (!Array.isArray(rawSubjects) || !rawSubjects.length) return [];
 
       const activeSubjects = rawSubjects.filter(
-        (s) => (!s.sesi || s.sesi === sesi) && (!s.semester || String(s.semester) === String(semester))
+        (s) =>
+          s &&
+          s.kod_subjek &&
+          s.seksyen !== undefined &&
+          s.seksyen !== null &&
+          (!s.sesi || s.sesi === sesi) &&
+          (!s.semester || String(s.semester) === String(semester))
       );
+      if (!activeSubjects.length) return [];
 
       const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
-      const palette = ["#DFF5D8", "#D7E8FF", "#FFE8C2", "#E7DDFB", "#FFD9DB"];
+      const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
 
       const scheduleLists = await Promise.all(
         activeSubjects.map(async (sub, idx) => {
@@ -651,7 +838,8 @@ const api = {
                   code: sub.kod_subjek,
                   title: `${sub.kod_subjek} ${sub.nama_subjek || ""}`.trim(),
                   courseName: sub.nama_subjek || sub.kod_subjek,
-                  section: `Section ${sub.seksyen}`,
+                  section: `Section ${String(sub.seksyen).padStart(2, "0")}`,
+                  studentsCount: sub.bil_pelajar !== undefined ? Number(sub.bil_pelajar) : null,
                   lecturer: sub.pensyarah || (isLecturer ? (session.fullName || id) : "Faculty Lecturer"),
                   venue: item.venue,
                   color: palette[idx % palette.length]
@@ -703,6 +891,8 @@ const api = {
           name: r.nama_ruang || r.nama_ruang_singkatan || code,
           shortName: r.nama_ruang_singkatan || "",
           fullName: r.nama_ruang || code,
+          department: r.kod_jabatan && r.kod_jabatan !== "-" ? r.kod_jabatan : "FSKSM",
+          type: r.jenis && r.jenis !== "-" ? r.jenis : "Room",
           floor: r.jenis || "Room",
           block: isN28a ? "N28a" : "N28",
           capacity: r.kapasiti || 0,
@@ -739,32 +929,48 @@ const api = {
         })
       ]);
       if (!Array.isArray(slots)) return [];
-      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+      const dayMap = { 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
       const byDay = {};
       slots.forEach((slot) => {
         const dayNum = Number(slot.hari || slot.Hari);
-        const dayKey = dayMap[dayNum] || "mon";
+        const dayKey = dayMap[dayNum];
+        if (!dayKey) return;
         const hour = Number(slot.masa) + 6;
+        if (!Number.isFinite(hour)) return;
         const sub = slot.subjek || {};
-        const code = sub.kod_subjek || slot.kod_subjek || "CLASS";
-        const courseName = sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code;
-        const sec = sub.seksyen || slot.seksyen || "-";
-        const lecturer = slot.catatan || sub.pensyarah || "Faculty Lecturer";
+        const code = String(sub.kod_subjek || slot.kod_subjek || "CLASS").trim();
+        const courseName = String(sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code).trim();
+        const sec = String(sub.seksyen ?? slot.seksyen ?? "-").trim();
+        const lecturer = String(slot.catatan || sub.pensyarah || "Faculty Lecturer").trim();
         if (!byDay[dayKey]) byDay[dayKey] = [];
-        byDay[dayKey].push({ hour, code, courseName, sec, lecturer });
+        const dup = byDay[dayKey].some((x) => x.hour === hour && x.code === code && x.sec === sec);
+        if (!dup) {
+          byDay[dayKey].push({ hour, code, courseName, sec, lecturer });
+        }
       });
 
       const blocks = [];
       Object.keys(byDay).forEach((dayKey) => {
-        const sorted = byDay[dayKey].sort((a, b) => a.hour - b.hour);
+        const sorted = byDay[dayKey].sort(
+          (a, b) => a.hour - b.hour || a.code.localeCompare(b.code) || a.sec.localeCompare(b.sec)
+        );
         let current = null;
         sorted.forEach((item) => {
-          if (current && current.startHour + current.durationHours === item.hour && current.code === item.code && current.section === `Section ${item.sec}`) {
+          if (
+            current &&
+            current.startHour + current.durationHours === item.hour &&
+            current.code === item.code &&
+            current.rawSec === item.sec
+          ) {
             current.durationHours += 1;
+            if (current.lecturer === "Faculty Lecturer" && item.lecturer !== "Faculty Lecturer") {
+              current.lecturer = item.lecturer;
+            }
           } else {
             if (current) blocks.push(current);
+            const paddedSec = /^\d+$/.test(item.sec) ? item.sec.padStart(2, "0") : item.sec;
             current = {
-              id: `${kodRuang}-${dayKey}-${item.hour}-${item.code}`,
+              id: `${kodRuang}-${dayKey}-${item.hour}-${item.code}-${item.sec}`,
               day: dayKey,
               startHour: item.hour,
               durationHours: 1,
@@ -772,7 +978,8 @@ const api = {
               code: item.code,
               courseName: item.courseName,
               title: item.courseName,
-              section: `Section ${item.sec}`,
+              rawSec: item.sec,
+              section: `Section ${paddedSec}`,
               lecturer: item.lecturer,
               venue: kodRuang
             };

@@ -23,13 +23,7 @@ export default {
         "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
         "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
       ],
-      weekDays: [
-        { key: "mon", short: "Mon", dateNum: "07" },
-        { key: "tue", short: "Tue", dateNum: "08" },
-        { key: "wed", short: "Wed", dateNum: "09" },
-        { key: "thu", short: "Thu", dateNum: "10" },
-        { key: "fri", short: "Fri", dateNum: "11" }
-      ],
+      weekDays: api.getCurrentWeekDays(),
       sampleTimetable: [],
 
       // TODO (TEAMMATE): Fallback curriculum filter options — can reuse api.getCurriculums()

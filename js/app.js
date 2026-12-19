@@ -110,6 +110,26 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
       }
     },
 
+    mounted() {
+      this.onBackdropWheel = (e) => {
+        if (e.target === document.body || e.target === document.documentElement) {
+          const scroller = document.querySelector(".page-content");
+          if (scroller) {
+            scroller.scrollTop += e.deltaY;
+          }
+        }
+      };
+      if (typeof window.addEventListener === "function") {
+        window.addEventListener("wheel", this.onBackdropWheel, { passive: true });
+      }
+    },
+
+    unmounted() {
+      if (this.onBackdropWheel && typeof window.removeEventListener === "function") {
+        window.removeEventListener("wheel", this.onBackdropWheel);
+      }
+    },
+
     methods: {
       // Changes the current screen in Vue state
       navigate(target) {
@@ -120,6 +140,11 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
           nextName = "home";
         }
         this.route = { name: nextName, params: target.params || {} };
+        this.$nextTick(() => {
+          const scroller = typeof document !== "undefined" && document.querySelector(".page-content");
+          if (scroller) scroller.scrollTop = 0;
+          if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
+        });
       },
 
       goBack() {

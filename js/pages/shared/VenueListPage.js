@@ -15,9 +15,9 @@ export default {
       filterMenuOpen: false,
       // Check Availability tab state
       availWeekType: "lecture",
-      availCustomStart: "2026-12-01",
-      availCustomEnd: "2026-12-07",
-      availDay: "mon",
+      availCustomStart: "2026-12-14",
+      availCustomEnd: "2026-12-18",
+      availDay: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][api.getNow().getDay()] || "thu",
       availSelectedSlots: [2, 3], // Default: 08:00 AM - 09:50 AM
       availChecked: false,
       availLoading: false,
@@ -60,18 +60,12 @@ export default {
       liveVenueSchedule: null,
       scheduleViewMode: "weekly",
       scheduleMenuOpen: false,
-      selectedDayIndex: 1, // Tuesday, 08 December
+      selectedDayIndex: api.getTodayWeekdayIndex(),
       hours: [
         "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
         "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"
       ],
-      weekDays: [
-        { key: "mon", short: "Mon", dateNum: "07", fullLabel: "Monday, 07 December" },
-        { key: "tue", short: "Tue", dateNum: "08", fullLabel: "Tuesday, 08 December" },
-        { key: "wed", short: "Wed", dateNum: "09", fullLabel: "Wednesday, 09 December" },
-        { key: "thu", short: "Thu", dateNum: "10", fullLabel: "Thursday, 10 December" },
-        { key: "fri", short: "Fri", dateNum: "11", fullLabel: "Friday, 11 December" }
-      ],
+      weekDays: api.getCurrentWeekDays(),
       venueSchedules: {},
       venues: []
     };
@@ -243,9 +237,8 @@ export default {
     },
 
     eventBlockStyle(item) {
-      const hourHeight = 40;
-      const top = (item.startHour - 8) * hourHeight + 2;
-      const height = item.durationHours * hourHeight - 4;
+      const top = 9 + (item.startHour - 8) * 49.5;
+      const height = item.durationHours * 49.5 - 2;
       const colors = {
         class: "#D7E8FF",
         event: "#FFE8C2",
@@ -360,17 +353,14 @@ export default {
           @click="openVenueSchedule(venue)"
           @keydown.enter="openVenueSchedule(venue)"
         >
-          <h2 class="ven-name">{{ venue.shortName || venue.name }}</h2>
-          <span class="ven-location">{{ venue.name }}</span>
-          <span class="ven-location">Code: {{ venue.id }}</span>
-          <div class="ven-bottom-row">
-            <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
-            <span
-              class="ven-status-tag"
-              :class="venue.available ? 'tag-available' : 'tag-used'"
-            >
-              {{ venue.available ? 'Available' : 'Used' }}
-            </span>
+          <h2 class="ven-name">{{ venue.shortName ? (venue.shortName + ' - ' + venue.name) : venue.name }}</h2>
+          <div class="ven-meta-list">
+            <span class="ven-location">Department: {{ venue.department || 'FSKSM' }}</span>
+            <span class="ven-location">Type: {{ venue.type || venue.floor || 'Room' }}</span>
+            <div class="ven-bottom-row">
+              <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
+              <span class="ven-code-tag">{{ venue.id }}</span>
+            </div>
           </div>
         </article>
       </div>
@@ -514,12 +504,14 @@ export default {
                 @click="openVenueSchedule(venue)"
                 @keydown.enter="openVenueSchedule(venue)"
               >
-                <h2 class="ven-name">{{ venue.shortName || venue.name }}</h2>
-                <span class="ven-location">{{ venue.name }}</span>
-                <span class="ven-location">Code: {{ venue.id }}</span>
-                <div class="ven-bottom-row">
-                  <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
-                  <span class="ven-status-tag tag-available">Free</span>
+                <h2 class="ven-name">{{ venue.shortName ? (venue.shortName + ' - ' + venue.name) : venue.name }}</h2>
+                <div class="ven-meta-list">
+                  <span class="ven-location">Department: {{ venue.department || 'FSKSM' }}</span>
+                  <span class="ven-location">Type: {{ venue.type || venue.floor || 'Room' }}</span>
+                  <div class="ven-bottom-row">
+                    <span class="ven-location">Capacity: {{ venue.capacity || '-' }}</span>
+                    <span class="ven-code-tag">{{ venue.id }}</span>
+                  </div>
                 </div>
               </article>
             </div>
@@ -533,23 +525,16 @@ export default {
 
       <!-- Venue Schedule View (Week View Only) -->
       <template v-else>
-        <div class="ven-sched-info">
-          <div>
-            <h2 class="ven-sched-name">{{ selectedVenue.name }}</h2>
-            <p class="ven-sched-loc">{{ selectedVenue.floor }}, {{ selectedVenue.block }}</p>
+        <div class="ven-sched-info ven-sched-card">
+          <h2 class="ven-sched-name">{{ selectedVenue.shortName ? (selectedVenue.shortName + ' - ' + selectedVenue.name) : selectedVenue.name }}</h2>
+          <div class="ven-meta-list">
+            <span class="ven-location">Department: {{ selectedVenue.department || 'FSKSM' }}</span>
+            <span class="ven-location">Type: {{ selectedVenue.type || selectedVenue.floor || 'Room' }}</span>
+            <div class="ven-bottom-row">
+              <span class="ven-location">Capacity: {{ selectedVenue.capacity || '-' }}</span>
+              <span class="ven-code-tag">{{ selectedVenue.id }}</span>
+            </div>
           </div>
-          <span
-            class="ven-status-tag"
-            :class="selectedVenue.available ? 'tag-available' : 'tag-used'"
-          >
-            {{ selectedVenue.available ? 'Available Now' : 'In Use Now' }}
-          </span>
-        </div>
-
-        <div class="ven-legend">
-          <span class="ven-legend-item"><i class="ven-dot dot-class"></i>Class</span>
-          <span class="ven-legend-item"><i class="ven-dot dot-event"></i>Event</span>
-          <span class="ven-legend-item"><i class="ven-dot dot-exam"></i>Exam</span>
         </div>
 
         <div class="tt-card">
@@ -593,6 +578,7 @@ export default {
                   >
                     <span class="tt-week-event-code">{{ item.code }}</span>
                     <span class="tt-week-event-meta">{{ item.section || 'Class' }}</span>
+                    <span v-if="item.lecturer && item.lecturer !== 'Faculty Lecturer'" class="tt-week-event-meta">{{ item.lecturer }}</span>
                   </button>
                 </div>
               </div>
