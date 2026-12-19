@@ -708,6 +708,9 @@ export default {
       if (this.currentRole === "Admin" && newTab === "course") {
         this.loadCourseEnrollment();
       }
+      if (this.currentRole === "Admin" && newTab === "lecturer" && !this.lecturerWorkloadLoading && !this.adminLecturerWorkload.length) {
+        this.loadFacultyLecturerWorkload();
+      }
       this.$nextTick(() => this.drawActiveChart());
     },
     adminDensityDay() {
