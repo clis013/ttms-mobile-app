@@ -954,7 +954,7 @@ const api = {
         })
       ]);
       if (!Array.isArray(slots)) return [];
-      const dayMap = { 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri", 7: "sat" };
       const byDay = {};
       slots.forEach((slot) => {
         const dayNum = Number(slot.hari || slot.Hari);
@@ -963,8 +963,11 @@ const api = {
         const hour = Number(slot.masa) + 6;
         if (!Number.isFinite(hour)) return;
         const sub = slot.subjek || {};
-        const code = String(sub.kod_subjek || slot.kod_subjek || "CLASS").trim();
-        const courseName = String(sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code).trim();
+        const code = String(sub.kod_subjek || slot.kod_subjek || "").trim();
+        if (!code || code.toUpperCase() === "CLASS") return;
+        const courseName = String(
+          sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code
+        ).trim();
         const sec = String(sub.seksyen ?? slot.seksyen ?? "-").trim();
         const lecturer = String(slot.catatan || sub.pensyarah || "Faculty Lecturer").trim();
         if (!byDay[dayKey]) byDay[dayKey] = [];
