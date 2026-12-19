@@ -415,93 +415,435 @@ const api = {
   },
 
   /**
-   * Curriculum list -> ?entity=kurikulum (or &cohort=yyyy/yyyy)
-   * Returned TTMS fields: id_kurikulum, kod_kurikulum, nama_kurikulum, sesi_masuk
-   * Expected UI shape: [{ id_kurikulum, code, name, coursesCount, sectionsCount }]
+   * Curriculum / Programme (`kod_kursus`) list:
+   *  - When `cohort` is provided -> calls `?entity=kurikulum&cohort=yyyy/yyyy` directly.
+   *  - When `cohort` is omitted  -> builds the active faculty `kod_kursus` list from
+   *    `?entity=stat_students_dayhours` enriched with `?entity=kurikulum&cohort=2017/2018`
+   *    so Admin Timetable (US005) shows real active programmes with student counts and years.
+   *    (Note: `?entity=kurikulum` without `cohort` only returns `[{ sesi_masuk }]` on TTMS.)
+   * Returned shape: [{ code, name, id_kurikulum, studentCount, years, intake, source }]
    */
+  _programmeMetaMap: {
+    SECBH: {
+      kod_kurikulum: "SCSB",
+      id_kurikulum: 26,
+      name: "Bachelor of Computer Science (Bioinformatics) with Honours"
+    },
+    SECJH: {
+      kod_kurikulum: "SCSJ",
+      id_kurikulum: 27,
+      name: "Bachelor of Computer Science (Software Engineering) with Honours"
+    },
+    SECRH: {
+      kod_kurikulum: "SCSR",
+      id_kurikulum: 28,
+      name: "Bachelor of Computer Science (Computer Network and Security) with Honours"
+    },
+    SECVH: {
+      kod_kurikulum: "SCSV",
+      id_kurikulum: 29,
+      name: "Bachelor of Computer Science (Graphics and Multimedia Software) with Honours"
+    },
+    SECPH: {
+      kod_kurikulum: "SCSD",
+      id_kurikulum: 30,
+      name: "Bachelor of Computer Science (Data Engineering) with Honours"
+    },
+    SCSEH: {
+      kod_kurikulum: "",
+      id_kurikulum: null,
+      name: "Bachelor in Software Engineering with Honours"
+    },
+    SCSSH: {
+      kod_kurikulum: "",
+      id_kurikulum: null,
+      name: "Bachelor in Data Science (Intelligent Analytics) with Honours"
+    },
+    SCSTH: {
+      kod_kurikulum: "",
+      id_kurikulum: null,
+      name: "Bachelor in Computer Science (Data Engineering) with Honours"
+    }
+  },
+
+  _normalizeCourseCode(code) {
+    const clean = String(code || "").trim().toUpperCase();
+    if (clean.startsWith("SCS")) {
+      return "SEC" + clean.slice(3);
+    }
+    return clean;
+  },
+
   async getCurriculums(cohort = "", options = {}) {
     if (!this.baseUrl) return null;
-    return this.cachedFetch(`kurikulum_${cohort || "all"}`, async () => {
-      const rows = await this.getJson("", cohort ? { entity: "kurikulum", cohort } : { entity: "kurikulum" });
-      if (!Array.isArray(rows)) return [];
-      const seen = new Set();
-      return rows
-        .filter((r) => r.kod_kurikulum && !seen.has(r.kod_kurikulum) && seen.add(r.kod_kurikulum))
-        .map((r) => ({
-          id_kurikulum: r.id_kurikulum,
-          code: r.kod_kurikulum,
-          name: r.nama_kurikulum || r.kod_kurikulum,
-          intake: r.sesi_masuk || ""
-        }));
+
+    if (cohort) {
+      return this.cachedFetch(`kurikulum_${cohort}`, async () => {
+        const rows = await this.getJson("", { entity: "kurikulum", cohort });
+        if (!Array.isArray(rows)) return [];
+        const seen = new Set();
+        return rows
+          .filter((r) => r.kod_kurikulum && !seen.has(r.kod_kurikulum) && seen.add(r.kod_kurikulum))
+          .map((r) => ({
+            id_kurikulum: r.id_kurikulum,
+            code: r.kod_kurikulum,
+            name: r.nama_kurikulum || r.kod_kurikulum,
+            intake: r.sesi_masuk || ""
+          }));
+      });
+    }
+
+    const sem = await this.getActiveSessionSemester();
+    return this.cachedFetch(`kod_kursus_list_${sem.sesi}_${sem.semester}`, async () => {
+      const [statsRows, legacyCurrs] = await Promise.all([
+        this.cachedFetch(`stat_students_dayhours_${sem.sesi}_${sem.semester}`, () =>
+          this.getJson("", {
+            entity: "stat_students_dayhours",
+            sesi: sem.sesi,
+            semester: sem.semester
+          })
+        ),
+        this.cachedFetch("kurikulum_2017/2018", () =>
+          this.getJson("", { entity: "kurikulum", cohort: "2017/2018" }).catch(() => [])
+        )
+      ]);
+
+      const legacyByCode = {};
+      if (Array.isArray(legacyCurrs)) {
+        legacyCurrs.forEach((c) => {
+          if (c && c.kod_kurikulum) {
+            legacyByCode[String(c.kod_kurikulum).trim().toUpperCase()] = c;
+          }
+        });
+      }
+
+      const grouped = {};
+      if (Array.isArray(statsRows)) {
+        statsRows.forEach((row) => {
+          if (!row) return;
+          const code = String(row.kod_kursus || "").trim().toUpperCase();
+          if (!code || code === "-") return;
+          if (!grouped[code]) {
+            grouped[code] = {
+              code,
+              studentCount: 0,
+              activeYears: new Set()
+            };
+          }
+          grouped[code].studentCount += 1;
+          const yr = Number(row.tahun_kursus);
+          if (Number.isFinite(yr) && yr >= 1 && yr <= 6) {
+            grouped[code].activeYears.add(yr);
+          }
+        });
+      }
+
+      const entries = Object.values(grouped);
+      const filtered = entries.filter((e) => e.studentCount >= 5);
+      const finalEntries = filtered.length ? filtered : entries;
+
+      return finalEntries
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map((entry) => {
+          const meta = this._programmeMetaMap[entry.code] || null;
+          const legacy = meta && meta.kod_kurikulum ? legacyByCode[meta.kod_kurikulum] : null;
+          const yearSet = new Set([1, 2, 3, 4]);
+          entry.activeYears.forEach((y) => yearSet.add(y));
+          const years = Array.from(yearSet).sort((a, b) => a - b);
+
+          return {
+            code: entry.code,
+            name: (meta && meta.name) || (legacy && legacy.nama_kurikulum) || entry.code,
+            id_kurikulum: (legacy && legacy.id_kurikulum) || (meta && meta.id_kurikulum) || null,
+            studentCount: entry.studentCount,
+            years,
+            activeYears: Array.from(entry.activeYears).sort((a, b) => a - b),
+            intake: (legacy && legacy.sesi_masuk) || "",
+            source: (legacy || (meta && meta.id_kurikulum)) ? "curriculum" : "enrollment"
+          };
+        });
     });
   },
 
-  async getCurriculumWeeklyTimetable(curriculumCode, semKey) {
-    if (!this.baseUrl || !curriculumCode) return null;
-    const sem = await this.getActiveSessionSemester();
-    const prefixMap = {
-      SECVH: ["SECV", "SECJ3553", "UHLB3132"],
-      SECJH: ["SECJ", "UHLB3132"],
-      SECRH: ["SECR", "UHLB3132"],
-      SECPH: ["SECP", "SECD", "UHLB3132"],
-      SECBH: ["SECB", "UHLB3132"]
-    };
-    const prefixes = prefixMap[curriculumCode] || [curriculumCode.slice(0, 4)];
+  /**
+   * Builds a normalized course -> { year, semester, isElective, nama_subjek } lookup
+   * from `?entity=kurikulum_subjek` and `?entity=kurikulum_subjek_elektif`.
+   */
+  async _getCurriculumCourseMap(idKurikulum) {
+    if (!idKurikulum) return {};
+    return this.cachedFetch(`kurikulum_map_${idKurikulum}`, async () => {
+      const rows = await this.getJson("", {
+        entity: "kurikulum_subjek",
+        id_kurikulum: idKurikulum
+      });
+      if (!Array.isArray(rows) || !rows.length) return {};
 
-    return this.cachedFetch(`faculty_tt_${curriculumCode}_${sem.sesi}_${sem.semester}`, async () => {
-      const activeSeksyen = await this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
-        this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester })
-      );
+      const courseMap = {};
+      const electivePlaceholders = [];
+
+      const registerCode = (rawCode, info) => {
+        const clean = String(rawCode || "").trim().toUpperCase();
+        if (!clean || clean.indexOf("X") !== -1) return;
+        const norm = this._normalizeCourseCode(clean);
+        // Prefer normalized SEC* code so SCS* legacy duplicates (e.g. SCSR1013) don't double-match
+        if (!courseMap[norm]) {
+          courseMap[norm] = info;
+        }
+      };
+
+      rows.forEach((r) => {
+        if (!r || !r.kod_subjek) return;
+        const code = String(r.kod_subjek).trim().toUpperCase();
+        const year = Number(r.tahun_ambil) || 1;
+        const semester = Number(r.semester_ambil) || 1;
+        const isElective = Boolean(r.mod_elektif) || code.indexOf("X") !== -1;
+
+        if (isElective && r.id_kurikulum_subjek && (code.startsWith("SCS") || code.startsWith("SEC"))) {
+          electivePlaceholders.push({
+            id: r.id_kurikulum_subjek,
+            year,
+            semester
+          });
+        } else {
+          registerCode(code, {
+            year,
+            semester,
+            isElective,
+            nama_subjek: r.nama_subjek || code
+          });
+        }
+      });
+
+      // Resolve faculty elective placeholders (e.g. SCSX3xx3 -> SECV3113, SECV3213, SECJ3553)
+      if (electivePlaceholders.length) {
+        const electiveLists = await Promise.all(
+          electivePlaceholders.map((ph) =>
+            this.getJson("", {
+              entity: "kurikulum_subjek_elektif",
+              id_kurikulum_subjek: ph.id
+            })
+              .then((list) => ({ ph, list: Array.isArray(list) ? list : [] }))
+              .catch(() => ({ ph, list: [] }))
+          )
+        );
+
+        electiveLists.forEach(({ ph, list }) => {
+          list.forEach((el) => {
+            const code = el && (el["se.kod_subjek"] || el.kod_subjek);
+            const name = el && (el["s.nama_subjek"] || el.nama_subjek);
+            if (!code) return;
+            registerCode(code, {
+              year: ph.year,
+              semester: ph.semester,
+              isElective: true,
+              nama_subjek: name || code
+            });
+          });
+        });
+      }
+
+      return courseMap;
+    });
+  },
+
+  /**
+   * Fetches the weekly timetable for a specific `kod_kursus` and student `year` (default Year 1).
+   *  - For programmes linked to TTMS `kurikulum`, matches each active course in `subjek_seksyen`
+   *    against `kurikulum_subjek` + `kurikulum_subjek_elektif` to know which year and semester
+   *    takes the course, keeping only the current active semester's courses.
+   *  - For newer 2024+ programmes without a legacy `kurikulum` entry (SCSEH, SCSSH, SCSTH),
+   *    matches active courses from `stat_students_dayhours` for `(kod_kursus, year)`.
+   */
+  async getCurriculumWeeklyTimetable(kodKursus, yearOrSem = 1) {
+    if (!this.baseUrl || !kodKursus) return null;
+    const codeKey = String(kodKursus).trim().toUpperCase();
+    const sem = await this.getActiveSessionSemester();
+    const activeSemNum = Number(sem.semester) || 1;
+
+    // Parse year (supports 1, "1", "Year 1"; defaults to 1 if omitted or legacy semKey passed)
+    let selectedYear = 1;
+    if (typeof yearOrSem === "number" && Number.isFinite(yearOrSem)) {
+      selectedYear = yearOrSem;
+    } else if (typeof yearOrSem === "string") {
+      const m = yearOrSem.match(/^\s*(?:Year\s*)?(\d+)\s*$/i);
+      if (m) selectedYear = Number(m[1]);
+    }
+
+    const cacheKey = `faculty_tt_${codeKey}_y${selectedYear}_${sem.sesi}_${sem.semester}`;
+    return this.cachedFetch(cacheKey, async () => {
+      const [activeSeksyen, statsRows] = await Promise.all([
+        this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
+          this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester })
+        ),
+        this.cachedFetch(`stat_students_dayhours_${sem.sesi}_${sem.semester}`, () =>
+          this.getJson("", {
+            entity: "stat_students_dayhours",
+            sesi: sem.sesi,
+            semester: sem.semester
+          })
+        ).catch(() => [])
+      ]);
       if (!Array.isArray(activeSeksyen)) return [];
 
+      const meta = this._programmeMetaMap[codeKey] || null;
+      const idKurikulum = meta && meta.id_kurikulum ? meta.id_kurikulum : null;
+      const matchedSubjects = [];
+
+      if (idKurikulum) {
+        // Match active subjects against TTMS curriculum (kurikulum_subjek + electives)
+        const currCourseMap = await this._getCurriculumCourseMap(idKurikulum);
+        activeSeksyen.forEach((sub) => {
+          const subCode = String(sub.kod_subjek || "").trim().toUpperCase();
+          if (!subCode) return;
+          // Match normalized SEC* curriculum codes directly (avoid pulling legacy SCS* duplicates)
+          const info = currCourseMap[subCode];
+          if (!info) return;
+          // Keep courses matching the requested student year and current active semester
+          if (info.year !== selectedYear) return;
+          if (activeSemNum <= 2 && info.semester !== activeSemNum) return;
+          matchedSubjects.push({
+            sub,
+            year: `Year ${info.year}`,
+            semester: info.semester,
+            isElective: Boolean(info.isElective),
+            matchSource: "curriculum"
+          });
+        });
+      } else if (Array.isArray(statsRows)) {
+        // Newer 2024+ programmes (SCSEH, SCSSH, SCSTH): determine courses from active cohort enrollment
+        const cohortRows = statsRows.filter(
+          (r) =>
+            r &&
+            String(r.kod_kursus || "").trim().toUpperCase() === codeKey &&
+            Number(r.tahun_kursus) === selectedYear
+        );
+        if (cohortRows.length) {
+          const subCounts = {};
+          cohortRows.forEach((r) => {
+            const seq = this.parseJsonField(r.jsonstr_dtseq, []);
+            const seen = new Set();
+            seq.forEach((slot) => {
+              if (!slot || !slot.subsec) return;
+              const subCode = String(slot.subsec).split("-")[0].trim().toUpperCase();
+              if (!subCode || seen.has(subCode)) return;
+              seen.add(subCode);
+              subCounts[subCode] = (subCounts[subCode] || 0) + 1;
+            });
+          });
+          const threshold = cohortRows.length <= 2 ? 1 : Math.max(2, Math.floor(cohortRows.length * 0.1));
+          activeSeksyen.forEach((sub) => {
+            const subCode = String(sub.kod_subjek || "").trim().toUpperCase();
+            if (!subCode || (subCounts[subCode] || 0) < threshold) return;
+            matchedSubjects.push({
+              sub,
+              year: `Year ${selectedYear}`,
+              semester: activeSemNum,
+              isElective: false,
+              matchSource: "enrollment"
+            });
+          });
+        }
+      }
+
+      if (!matchedSubjects.length) return [];
+
+      // Sort subjects deterministically so course colors stay consistent
+      matchedSubjects.sort((a, b) =>
+        String(a.sub.kod_subjek || "").localeCompare(String(b.sub.kod_subjek || ""))
+      );
+
+      const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB", "#D9F0F0"];
+      const colorByCode = {};
       const pairs = [];
-      activeSeksyen.forEach((sub) => {
-        const code = String(sub.kod_subjek || "");
-        if (!prefixes.some((p) => code.startsWith(p))) return;
-        const yearMatch = code.match(/\d/);
-        const year = yearMatch ? `Year ${yearMatch[0]}` : "Year 1";
+
+      const seenPairs = new Set();
+      matchedSubjects.forEach((entry, sIdx) => {
+        const sub = entry.sub;
+        const subCode = String(sub.kod_subjek || "").trim().toUpperCase();
+        colorByCode[subCode] = palette[sIdx % palette.length];
         const list = Array.isArray(sub.seksyen_list) ? sub.seksyen_list : [];
         list.forEach((sec) => {
+          const sekStr = String(sec.seksyen || "").trim();
+          const pairKey = `${subCode}|${sekStr}`;
+          if (seenPairs.has(pairKey)) return;
+          seenPairs.add(pairKey);
           pairs.push({
-            kod_subjek: code,
-            nama_subjek: sub.nama_subjek || code,
-            seksyen: sec.seksyen,
-            lecturer: sec.pensyarah || "Faculty Lecturer",
-            year
+            kod_subjek: subCode,
+            nama_subjek: sub.nama_subjek || subCode,
+            seksyen: sekStr,
+            lecturer: sec.pensyarah || "TBA",
+            studentsCount: Number(sec.bil_pelajar ?? 0),
+            year: entry.year,
+            semester: entry.semester,
+            isElective: entry.isElective,
+            matchSource: entry.matchSource,
+            color: colorByCode[subCode]
           });
         });
       });
 
-      const dayMap = { 1: "sun", 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
-      const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
+      // Fetch jadual_subjek in small batches with per-section caching to stay fast across programmes
+      const rawSlots = [];
+      const batchSize = 10;
+      for (let i = 0; i < pairs.length; i += batchSize) {
+        const batch = pairs.slice(i, i + batchSize);
+        const batchResults = await Promise.all(
+          batch.map(async (p) => {
+            const slotCacheKey = `jadual_subjek_${sem.sesi}_${sem.semester}_${p.kod_subjek}_${p.seksyen}`;
+            const slots = await this.cachedFetch(slotCacheKey, () =>
+              this.getJson("", {
+                entity: "jadual_subjek",
+                sesi: sem.sesi,
+                semester: sem.semester,
+                kod_subjek: p.kod_subjek,
+                seksyen: p.seksyen
+              })
+            ).catch(() => []);
+            if (!Array.isArray(slots)) return [];
+            return slots
+              .filter((slot) => {
+                if (!slot) return false;
+                const h = Number(slot.hari);
+                const m = Number(slot.masa);
+                return (
+                  slot.hari !== null &&
+                  slot.hari !== undefined &&
+                  slot.masa !== null &&
+                  slot.masa !== undefined &&
+                  Number.isFinite(h) &&
+                  Number.isFinite(m) &&
+                  h >= 2 &&
+                  h <= 6 &&
+                  m >= 2 &&
+                  m <= 13
+                );
+              })
+              .map((slot) => ({
+                day: this.mapTtmsDayToKey(slot.hari),
+                startHour: Number(slot.masa) + 6,
+                code: p.kod_subjek,
+                courseName: p.nama_subjek,
+                title: `${p.kod_subjek} ${p.nama_subjek}`,
+                seksyen: p.seksyen,
+                lecturer: p.lecturer,
+                studentsCount: p.studentsCount,
+                year: p.year,
+                semester: p.semester,
+                isElective: p.isElective,
+                matchSource: p.matchSource,
+                venue: (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA",
+                color: p.color
+              }));
+          })
+        );
+        batchResults.forEach((arr) => {
+          arr.forEach((s) => rawSlots.push(s));
+        });
+      }
 
-      const rawSlots = await Promise.all(
-        pairs.map(async (p, idx) => {
-          const slots = await this.getJson("", {
-            entity: "jadual_subjek",
-            sesi: sem.sesi,
-            semester: sem.semester,
-            kod_subjek: p.kod_subjek,
-            seksyen: p.seksyen
-          });
-          if (!Array.isArray(slots)) return [];
-          return slots.map((slot) => ({
-            day: dayMap[Number(slot.hari)] || "mon",
-            startHour: Number(slot.masa) + 6,
-            code: p.kod_subjek,
-            title: `${p.kod_subjek} ${p.nama_subjek}`,
-            seksyen: String(p.seksyen),
-            lecturer: p.lecturer,
-            year: p.year,
-            venue: (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA",
-            color: palette[idx % palette.length]
-          }));
-        })
-      );
-
-      // Smart merge: same course at same (day, startHour) -> "Sec 1 & 2"
+      // Smart merge #1: combine same course at the same (day, startHour) across sections
       const mergedMap = {};
-      rawSlots.flat().forEach((s) => {
+      rawSlots.forEach((s) => {
         const key = `${s.code}|${s.day}|${s.startHour}`;
         if (!mergedMap[key]) {
           mergedMap[key] = {
@@ -510,23 +852,46 @@ const api = {
             startHour: s.startHour,
             durationHours: 1,
             code: s.code,
+            courseName: s.courseName,
             title: s.title,
             sections: [s.seksyen],
             venues: [s.venue],
+            sectionDetails: [
+              {
+                section: s.seksyen,
+                lecturer: s.lecturer,
+                venue: s.venue,
+                studentsCount: s.studentsCount
+              }
+            ],
             lecturer: s.lecturer,
+            studentsCount: s.studentsCount,
             year: s.year,
+            semester: s.semester,
+            isElective: s.isElective,
+            matchSource: s.matchSource,
             color: s.color
           };
         } else {
-          if (!mergedMap[key].sections.includes(s.seksyen)) mergedMap[key].sections.push(s.seksyen);
-          if (!mergedMap[key].venues.includes(s.venue)) mergedMap[key].venues.push(s.venue);
+          if (!mergedMap[key].sections.includes(s.seksyen)) {
+            mergedMap[key].sections.push(s.seksyen);
+            mergedMap[key].studentsCount += s.studentsCount;
+            mergedMap[key].sectionDetails.push({
+              section: s.seksyen,
+              lecturer: s.lecturer,
+              venue: s.venue,
+              studentsCount: s.studentsCount
+            });
+          }
+          if (!mergedMap[key].venues.includes(s.venue)) {
+            mergedMap[key].venues.push(s.venue);
+          }
         }
       });
 
-      return Object.values(mergedMap).map((m) => {
-        const nums = m.sections.map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
-        let secLabel;
-        if (nums.length === m.sections.length && nums.length > 2) {
+      const formatSectionsLabel = (sectionArr) => {
+        const nums = sectionArr.map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+        if (nums.length === sectionArr.length && nums.length > 2) {
           const ranges = [];
           let start = nums[0];
           let end = nums[0];
@@ -540,16 +905,60 @@ const api = {
             }
           }
           ranges.push(start === end ? `${start}` : `${start}-${end}`);
-          secLabel = `Sec ${ranges.join(", ")}`;
-        } else {
-          secLabel = `Sec ${m.sections.join(" & ")}`;
+          return `Sec ${ranges.join(", ")}`;
         }
+        const sortedStr = nums.length === sectionArr.length ? nums.map(String) : sectionArr.slice().sort();
+        return `Sec ${sortedStr.join(" & ")}`;
+      };
+
+      const hourlyBlocks = Object.values(mergedMap).map((m) => {
+        const sortedDetails = m.sectionDetails.slice().sort((a, b) => {
+          const na = Number(a.section);
+          const nb = Number(b.section);
+          if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+          return String(a.section).localeCompare(String(b.section));
+        });
+        const uniqueLecturers = Array.from(
+          new Set(sortedDetails.map((d) => d.lecturer).filter((l) => l && l !== "TBA"))
+        );
         return {
           ...m,
-          section: secLabel,
-          venue: m.venues.join(" / ")
+          section: formatSectionsLabel(m.sections),
+          venue: m.venues.join(" / "),
+          sectionDetails: sortedDetails,
+          lecturer: uniqueLecturers.length ? uniqueLecturers.join(", ") : "TBA"
         };
       });
+
+      // Smart merge #2: merge consecutive hours of the same merged course block into taller blocks
+      const dayOrder = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+      hourlyBlocks.sort((a, b) => {
+        const da = dayOrder[a.day] !== undefined ? dayOrder[a.day] : 9;
+        const db = dayOrder[b.day] !== undefined ? dayOrder[b.day] : 9;
+        if (da !== db) return da - db;
+        if (a.code !== b.code) return a.code.localeCompare(b.code);
+        return a.startHour - b.startHour;
+      });
+
+      const finalBlocks = [];
+      hourlyBlocks.forEach((blk) => {
+        const prev = finalBlocks[finalBlocks.length - 1];
+        const canMerge =
+          prev &&
+          prev.day === blk.day &&
+          prev.code === blk.code &&
+          prev.section === blk.section &&
+          prev.venue === blk.venue &&
+          prev.startHour + prev.durationHours === blk.startHour;
+
+        if (canMerge) {
+          prev.durationHours += 1;
+        } else {
+          finalBlocks.push({ ...blk });
+        }
+      });
+
+      return finalBlocks;
     });
   },
 

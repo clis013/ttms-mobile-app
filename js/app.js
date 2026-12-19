@@ -95,6 +95,9 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
         clashDemoMode: false,
         clashPollTimer: null,
         clashUpdateTimer: null,
+        lecturerWorkloadData: null,
+        lecturerWorkloadLoading: false,
+        lecturerWorkloadError: "",
         route: {
           name: isAuthenticated ? "home" : "login",
           params: {}
@@ -312,6 +315,26 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
         }
       },
 
+      // Shared Faculty-Wide Lecturer Workload calculation (used by AnalysisPage & Lecturer Workload modal)
+      async loadLecturerWorkload(forceRefresh = false) {
+        if (this.lecturerWorkloadLoading) return;
+        if (!forceRefresh && this.lecturerWorkloadData && Array.isArray(this.lecturerWorkloadData.lecturers)) {
+          return;
+        }
+        this.lecturerWorkloadLoading = true;
+        this.lecturerWorkloadError = "";
+        try {
+          const result = await api.getFacultyLecturerWorkload({ forceRefresh });
+          if (result && Array.isArray(result.lecturers)) {
+            this.lecturerWorkloadData = result;
+          }
+        } catch (err) {
+          this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
+        } finally {
+          this.lecturerWorkloadLoading = false;
+        }
+      },
+
       // Called when LoginPage emits "login-success" -> saves full TTMS session (including adminSessionId) and opens Home
       handleLoginSuccess(payload) {
         this.isAuthenticated = true;
@@ -328,6 +351,9 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
         this.clashReport = null;
         this.clashError = "";
         this.clashDemoMode = false;
+        this.lecturerWorkloadData = null;
+        this.lecturerWorkloadLoading = false;
+        this.lecturerWorkloadError = "";
         this.navigate({ name: "home" });
         this.runClashScan(true);
       },
@@ -340,6 +366,9 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
         this.clashLoading = false;
         this.clashError = "";
         this.clashDemoMode = false;
+        this.lecturerWorkloadData = null;
+        this.lecturerWorkloadLoading = false;
+        this.lecturerWorkloadError = "";
         clashDetector.clearCache();
         auth.clearSession();
         this.navigate({ name: "login" });

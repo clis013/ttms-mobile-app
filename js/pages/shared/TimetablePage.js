@@ -11,9 +11,10 @@ import auth from "../../services/auth.js";
  *      • Left 8:00–19:00 time column on warm ivory canvas + 5 separate white day strips
  *      • Pastel class blocks showing Course Name, short Section (Sec XX), and Venue
  *      • Tap any block -> centered Class Detail modal
- *  - Admin (Faculty-Wide Timetable):
- *      • Step 1: Select a Curriculum from live `api.getCurriculums()`
- *      • Step 2: Inspect all sections across the 5-strip weekly grid with Year filter
+ *  - Admin (Faculty-Wide Timetable, US005):
+ *      • Step 1: Select a programme (`kod_kursus`) from live `api.getCurriculums()`
+ *      • Step 2: Inspect the programme's active semester weekly timetable (default Year 1)
+ *                matched against TTMS curriculum, with a top-right Year dropdown pill
  */
 export default {
   name: "TimetablePage",
@@ -26,17 +27,21 @@ export default {
   data() {
     return {
       viewMode: "weekly",
+      printingWeekly: false,
       menuOpen: false,
       selectedDayIndex: api.getTodayWeekdayIndex(),
       selectedClassEvent: null,
       loadingTimetable: false,
       errorMessage: "",
 
-      // Admin curriculum-wide timetable state
+      // Admin kod_kursus faculty-wide timetable state
+      activeSemInfo: null,
       selectedAdminCurriculum: null,
-      adminYearFilter: "ALL",
+      adminYearFilter: "Year 1",
       adminYearMenuOpen: false,
+      adminListLoading: false,
       adminLoading: false,
+      adminErrorMessage: "",
       selectedAdminEvent: null,
 
       hours: [
@@ -47,7 +52,6 @@ export default {
       weekDays: api.getCurrentWeekDays(),
 
       adminYearOptions: [
-        { value: "ALL", label: "All Years" },
         { value: "Year 1", label: "Year 1" },
         { value: "Year 2", label: "Year 2" },
         { value: "Year 3", label: "Year 3" },
@@ -144,10 +148,22 @@ export default {
 
     adminEventsForCurriculum() {
       if (!this.selectedAdminCurriculum) return [];
-      const code = this.selectedAdminCurriculum.code;
-      const baseList = this.adminCurriculumSchedules[code] || [];
-      if (this.adminYearFilter === "ALL") return baseList;
-      return baseList.filter((item) => item.year === this.adminYearFilter);
+      const key = `${this.selectedAdminCurriculum.code}__${this.adminYearFilter}`;
+      return this.adminCurriculumSchedules[key] || [];
+    },
+
+    activeSemShortLabel() {
+      if (!this.activeSemInfo || !this.activeSemInfo.sesi) return "Sem 1, 26/27";
+      const parts = String(this.activeSemInfo.sesi).split("/");
+      const shortSesi = parts.length === 2
+        ? `${parts[0].slice(-2)}/${parts[1].slice(-2)}`
+        : this.activeSemInfo.sesi;
+      return `Sem ${this.activeSemInfo.semester}, ${shortSesi}`;
+    },
+
+    activeSemLongLabel() {
+      if (!this.activeSemInfo || !this.activeSemInfo.sesi) return "Sem 1, 2026/2027";
+      return `Sem ${this.activeSemInfo.semester}, ${this.activeSemInfo.sesi}`;
     }
   },
   watch: {
@@ -165,6 +181,18 @@ export default {
     this.weekDays = api.getCurrentWeekDays();
     this.selectedDayIndex = api.getTodayWeekdayIndex();
     this.loadRoleTimetableData();
+
+    // Ensure printing/PDF export always restores view state after print dialog closes
+    this.onAfterPrint = () => {
+      this.printingWeekly = false;
+    };
+    window.addEventListener("afterprint", this.onAfterPrint);
+  },
+  unmounted() {
+    if (this.onAfterPrint) {
+      window.removeEventListener("afterprint", this.onAfterPrint);
+      this.onAfterPrint = null;
+    }
   },
   methods: {
     /**
@@ -301,9 +329,21 @@ export default {
       const session = auth.getSession();
 
       if (this.currentRole === "Admin") {
-        const remoteCurrs = await api.getCurriculums();
-        if (Array.isArray(remoteCurrs) && remoteCurrs.length > 0) {
-          this.adminCurriculums = remoteCurrs;
+        this.adminErrorMessage = "";
+        this.adminListLoading = true;
+        try {
+          const [sem, remoteCurrs] = await Promise.all([
+            api.getActiveSessionSemester(),
+            api.getCurriculums()
+          ]);
+          if (sem) this.activeSemInfo = sem;
+          if (Array.isArray(remoteCurrs)) {
+            this.adminCurriculums = remoteCurrs;
+          }
+        } catch (err) {
+          this.adminErrorMessage = "Unable to connect to the TTMS web data service.";
+        } finally {
+          this.adminListLoading = false;
         }
         return;
       }
@@ -344,65 +384,114 @@ export default {
 
     downloadTimetablePdf() {
       this.menuOpen = false;
-      window.print();
+      this.selectedClassEvent = null;
+      this.printingWeekly = true;
+      this.$nextTick(() => {
+        window.setTimeout(() => {
+          window.print();
+          // Fallback reset for browsers that delay or skip afterprint
+          this.printingWeekly = false;
+        }, 80);
+      });
     },
 
-    async openAdminCurriculum(curr) {
-      this.selectedAdminCurriculum = curr;
-      this.adminYearFilter = "ALL";
+    formatYearsRange(curr) {
+      const years = Array.isArray(curr && curr.years) && curr.years.length ? curr.years : [1, 2, 3, 4];
+      if (years.length === 1) return `Year ${years[0]}`;
+      return `Years ${years[0]}-${years[years.length - 1]}`;
+    },
+
+    buildYearOptions(curr) {
+      const years = Array.isArray(curr && curr.years) && curr.years.length ? curr.years : [1, 2, 3, 4];
+      return years.map((y) => ({
+        value: `Year ${y}`,
+        label: `Year ${y}`
+      }));
+    },
+
+    async loadAdminCurriculumTimetable(curr, yearLabel) {
+      if (!curr) return;
+      const cacheKey = `${curr.code}__${yearLabel}`;
+      this.adminErrorMessage = "";
       this.selectedAdminEvent = null;
+
+      if (Array.isArray(this.adminCurriculumSchedules[cacheKey])) {
+        this.adminLoading = false;
+        return;
+      }
+
       this.adminLoading = true;
       try {
-        const sem = await api.getActiveSessionSemester();
-        const semKey = sem ? `${sem.sesi}-${sem.semester}` : "2026/2027-1";
-        const remoteWeekly = await api.getCurriculumWeeklyTimetable(curr.code, semKey);
+        const remoteWeekly = await api.getCurriculumWeeklyTimetable(curr.code, yearLabel);
         if (Array.isArray(remoteWeekly)) {
-          this.adminCurriculumSchedules[curr.code] = remoteWeekly;
+          this.adminCurriculumSchedules[cacheKey] = remoteWeekly;
+        } else {
+          this.adminCurriculumSchedules[cacheKey] = [];
         }
+      } catch (err) {
+        this.adminErrorMessage = "Unable to retrieve timetable data from the TTMS web data service.";
+        this.adminCurriculumSchedules[cacheKey] = [];
       } finally {
         this.adminLoading = false;
       }
     },
 
+    async openAdminCurriculum(curr) {
+      this.selectedAdminCurriculum = curr;
+      this.adminYearOptions = this.buildYearOptions(curr);
+      this.adminYearFilter = this.adminYearOptions.some((o) => o.value === "Year 1")
+        ? "Year 1"
+        : (this.adminYearOptions[0] ? this.adminYearOptions[0].value : "Year 1");
+      this.adminYearMenuOpen = false;
+      await this.loadAdminCurriculumTimetable(curr, this.adminYearFilter);
+    },
+
     backToCurriculumSelect() {
       this.selectedAdminCurriculum = null;
       this.adminYearMenuOpen = false;
+      this.adminErrorMessage = "";
       this.selectedAdminEvent = null;
     },
 
-    selectAdminYear(val) {
+    async selectAdminYear(val) {
       this.adminYearFilter = val;
       this.adminYearMenuOpen = false;
-      this.selectedAdminEvent = null;
+      await this.loadAdminCurriculumTimetable(this.selectedAdminCurriculum, val);
     }
   },
   template: `
-    <!-- ADMIN TIMETABLE: Step 1 (Select Curriculum) -> Step 2 (Faculty-Wide Weekly Strip Grid) -->
+    <!-- ADMIN TIMETABLE (US005): Step 1 (Select kod_kursus) -> Step 2 (Weekly Strip Grid with Year Dropdown) -->
     <section v-if="currentRole === 'Admin'" class="tt-strip-page">
-      <div v-if="!selectedAdminCurriculum" class="adm-tt-select-page tt-admin-pad">
-        <div class="curr-top-row">
-          <span class="curr-code-pill">Faculty Wide</span>
-          <span class="tt-mode-pill" style="cursor: default;">Sem 1, 26/27</span>
+      <div v-if="!selectedAdminCurriculum" class="adm-tt-select-page">
+        <div class="tt-sched-topbar">
+          <h1 class="tt-sched-heading">Faculty Timetable</h1>
+          <span class="tt-mode-pill adm-sem-static">{{ activeSemShortLabel }}</span>
         </div>
 
-        <div class="curr-list">
-          <button
-            v-for="curr in adminCurriculums"
-            :key="curr.code"
-            type="button"
-            class="curr-card"
-            :class="{ 'curr-card-enrolled': curr.highlighted }"
-            @click="openAdminCurriculum(curr)"
-          >
-            <span class="curr-card-body">
-              <span class="curr-card-code">{{ curr.code }}</span>
-              <span class="curr-card-name">{{ curr.name }}</span>
-              <span class="adm-curr-meta">{{ curr.coursesCount }} Courses • {{ curr.sectionsCount }} Sections</span>
-            </span>
-            <svg class="curr-chevron" viewBox="0 0 9 15" fill="none" aria-hidden="true">
-              <path d="M1.5 1.5L7.5 7.5L1.5 13.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
+        <div class="tt-admin-pad">
+          <p v-if="adminErrorMessage" class="login-error tt-error-msg">{{ adminErrorMessage }}</p>
+          <p v-else-if="adminListLoading" class="adm-tt-status">Loading programmes...</p>
+
+          <div v-else-if="adminCurriculums.length" class="curr-list">
+            <button
+              v-for="curr in adminCurriculums"
+              :key="curr.code"
+              type="button"
+              class="curr-card"
+              @click="openAdminCurriculum(curr)"
+            >
+              <span class="curr-card-body">
+                <span class="curr-card-code">{{ curr.code }}</span>
+                <span class="curr-card-name">{{ curr.name }}</span>
+                <span class="adm-curr-meta">{{ curr.studentCount || 0 }} Students • {{ formatYearsRange(curr) }}</span>
+              </span>
+              <svg class="curr-chevron" viewBox="0 0 9 15" fill="none" aria-hidden="true">
+                <path d="M1.5 1.5L7.5 7.5L1.5 13.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+
+          <p v-else class="adm-tt-status">No programme records found for the current semester.</p>
         </div>
       </div>
 
@@ -413,7 +502,7 @@ export default {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 18 9 12 15 6"></polyline>
               </svg>
-              <span>Curriculums</span>
+              <span>Programmes</span>
             </button>
             <span class="adm-tt-curr-badge">{{ selectedAdminCurriculum.code }}</span>
           </div>
@@ -426,13 +515,13 @@ export default {
               :aria-expanded="adminYearMenuOpen"
               @click="adminYearMenuOpen = !adminYearMenuOpen"
             >
-              <span>{{ adminYearFilter === 'ALL' ? 'All Years' : adminYearFilter }}</span>
+              <span>{{ adminYearFilter }}</span>
               <svg :class="{ open: adminYearMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
                 <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
 
-            <div v-if="adminYearMenuOpen" class="tt-view-menu" role="listbox" aria-label="Filter by Year">
+            <div v-if="adminYearMenuOpen" class="tt-view-menu" role="listbox" aria-label="Select Student Year">
               <button
                 v-for="opt in adminYearOptions"
                 :key="opt.value"
@@ -449,7 +538,9 @@ export default {
           </div>
         </div>
 
-        <p v-if="adminLoading" class="tt-loading-hint">Loading {{ selectedAdminCurriculum.code }} schedule...</p>
+        <p class="adm-tt-subtitle">{{ activeSemLongLabel }} • {{ selectedAdminCurriculum.name }}</p>
+        <p v-if="adminErrorMessage" class="login-error tt-error-msg">{{ adminErrorMessage }}</p>
+        <p v-if="adminLoading" class="tt-loading-hint">Loading {{ selectedAdminCurriculum.code }} {{ adminYearFilter }} timetable...</p>
 
         <!-- Stacked Date Number + Day Short Name Header -->
         <div class="tt-strip-head-row">
@@ -463,7 +554,7 @@ export default {
         </div>
 
         <!-- Time Column + 5 White Vertical Day Strips -->
-        <div class="tt-strip-grid">
+        <div class="tt-strip-grid adm-tt-grid-wrap">
           <div class="tt-strip-time-col" aria-hidden="true">
             <div v-for="hour in hours" :key="hour" class="tt-strip-time-slot">
               {{ hour }}
@@ -490,24 +581,40 @@ export default {
               </button>
             </div>
           </div>
+
+          <div v-if="!adminLoading && !adminErrorMessage && !adminEventsForCurriculum.length" class="adm-tt-empty">
+            No class scheduled for the selected semester.
+          </div>
         </div>
 
-        <!-- Admin Course Block Detail Modal -->
+        <!-- Admin Course Block Detail Modal (US005 Alternative Flow 1) -->
         <div v-if="selectedAdminEvent" class="notif-modal-backdrop" @click.self="selectedAdminEvent = null">
           <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Course Schedule Details">
             <div class="notif-modal-head">
-              <h2 class="notif-modal-title">{{ selectedAdminEvent.code }}</h2>
+              <div class="adm-modal-title-wrap">
+                <h2 class="notif-modal-title">{{ selectedAdminEvent.code }}</h2>
+                <span v-if="selectedAdminEvent.isElective" class="adm-elective-tag">Elective</span>
+              </div>
               <button type="button" class="notif-close-btn" aria-label="Close course details" @click="selectedAdminEvent = null">
                 &times;
               </button>
             </div>
             <div class="ven-list" style="gap: calc(6 * var(--u));">
               <p class="ven-name">{{ displayCourseName(selectedAdminEvent) }}</p>
-              <p class="ven-location">Curriculum / Year: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || '-' }}</p>
-              <p class="ven-location">Sections: {{ selectedAdminEvent.section }}</p>
-              <p class="ven-location">Lecturer: {{ selectedAdminEvent.lecturer || 'Faculty Lecturer' }}</p>
+              <p class="ven-location">Programme: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || adminYearFilter }}</p>
+              <p class="ven-location">Semester: {{ activeSemLongLabel }}</p>
               <p class="ven-location">Time: {{ formatSlotTime(selectedAdminEvent) }}</p>
               <p class="ven-location">Venue: {{ selectedAdminEvent.venue }}</p>
+              <p class="ven-location">Enrolled Students: {{ selectedAdminEvent.studentsCount != null ? selectedAdminEvent.studentsCount : '-' }}</p>
+
+              <div v-if="selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length" class="adm-sec-list">
+                <p class="adm-sec-heading">Sections &amp; Lecturers</p>
+                <div v-for="sec in selectedAdminEvent.sectionDetails" :key="sec.section" class="adm-sec-item">
+                  <span class="adm-sec-main">Sec {{ sec.section }} • {{ sec.lecturer || 'TBA' }}</span>
+                  <span class="adm-sec-meta">{{ sec.venue }} • {{ sec.studentsCount }} students</span>
+                </div>
+              </div>
+              <p v-else class="ven-location">Sections: {{ selectedAdminEvent.section }} • Lecturer: {{ selectedAdminEvent.lecturer || 'TBA' }}</p>
             </div>
           </div>
         </div>
@@ -570,8 +677,8 @@ export default {
       <!-- Exception Flow Error Banner -->
       <p v-if="errorMessage" class="login-error tt-error-msg">{{ errorMessage }}</p>
 
-      <!-- WEEKLY VIEW: Stacked Date Headers + 5 White Vertical Day Strips -->
-      <template v-if="viewMode === 'weekly'">
+      <!-- WEEKLY VIEW: Stacked Date Headers + 5 White Vertical Day Strips (also forced when exporting PDF) -->
+      <template v-if="viewMode === 'weekly' || printingWeekly">
         <div class="tt-strip-head-row">
           <div class="tt-strip-head-spacer" aria-hidden="true"></div>
           <div class="tt-strip-days-grid">
