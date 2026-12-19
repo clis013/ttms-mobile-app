@@ -1372,17 +1372,42 @@ const api = {
         const hour = Number(slot.masa) + 6;
         if (!Number.isFinite(hour)) return;
         const sub = slot.subjek || {};
-        const code = String(sub.kod_subjek || slot.kod_subjek || "").trim();
-        if (!code || code.toUpperCase() === "CLASS") return;
-        const courseName = String(
-          sub.nama_subjek || slot.nama_subjek || (subjects && subjects[code]) || code
-        ).trim();
-        const sec = String(sub.seksyen ?? slot.seksyen ?? "-").trim();
-        const lecturer = String(slot.catatan || sub.pensyarah || "Faculty Lecturer").trim();
+        const rawSubjectCode = String(sub.kod_subjek || slot.kod_subjek || "").trim();
+        const hasSubject = Boolean(rawSubjectCode && rawSubjectCode.toUpperCase() !== "CLASS");
+        const matter = String(slot.kod_perkara || "").trim();
+        const remarks = String(slot.catatan || "").trim();
+        if (!hasSubject && !matter && !remarks) return;
+
+        const isExam = !hasSubject && /\b(exam|peperiksaan|test)\b/i.test(`${remarks} ${matter}`);
+        const bookingType = hasSubject ? "class" : isExam ? "exam" : "event";
+        const code = hasSubject ? rawSubjectCode : isExam ? "EXAM" : "EVENT";
+        const courseName = hasSubject
+          ? String(sub.nama_subjek || slot.nama_subjek || (subjects && subjects[rawSubjectCode]) || rawSubjectCode).trim()
+          : remarks || matter;
+        const sec = hasSubject ? String(sub.seksyen ?? slot.seksyen ?? "-").trim() : "-";
+        const lecturer = hasSubject
+          ? String(remarks || sub.pensyarah || "Faculty Lecturer").trim()
+          : remarks || matter || "-";
         if (!byDay[dayKey]) byDay[dayKey] = [];
-        const dup = byDay[dayKey].some((x) => x.hour === hour && x.code === code && x.sec === sec);
+        const dup = byDay[dayKey].some(
+          (x) =>
+            x.hour === hour &&
+            x.bookingType === bookingType &&
+            x.code === code &&
+            x.sec === sec &&
+            x.courseName === courseName
+        );
         if (!dup) {
-          byDay[dayKey].push({ hour, code, courseName, sec, lecturer });
+          byDay[dayKey].push({
+            hour,
+            bookingType,
+            code,
+            courseName,
+            sec,
+            lecturer,
+            kodPerkara: matter,
+            catatan: remarks
+          });
         }
       });
 
@@ -1396,8 +1421,10 @@ const api = {
           if (
             current &&
             current.startHour + current.durationHours === item.hour &&
+            current.type === item.bookingType &&
             current.code === item.code &&
-            current.rawSec === item.sec
+            current.rawSec === item.sec &&
+            current.courseName === item.courseName
           ) {
             current.durationHours += 1;
             if (current.lecturer === "Faculty Lecturer" && item.lecturer !== "Faculty Lecturer") {
@@ -1407,17 +1434,19 @@ const api = {
             if (current) blocks.push(current);
             const paddedSec = /^\d+$/.test(item.sec) ? item.sec.padStart(2, "0") : item.sec;
             current = {
-              id: `${kodRuang}-${dayKey}-${item.hour}-${item.code}-${item.sec}`,
+              id: `${kodRuang}-${dayKey}-${item.hour}-${item.bookingType}-${item.code}-${item.sec}`,
               day: dayKey,
               startHour: item.hour,
               durationHours: 1,
-              type: "class",
+              type: item.bookingType,
               code: item.code,
               courseName: item.courseName,
               title: item.courseName,
               rawSec: item.sec,
-              section: `Section ${paddedSec}`,
+              section: item.bookingType === "class" ? `Section ${paddedSec}` : "",
               lecturer: item.lecturer,
+              kodPerkara: item.kodPerkara,
+              catatan: item.catatan,
               venue: kodRuang
             };
           }

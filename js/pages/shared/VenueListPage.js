@@ -661,8 +661,8 @@ export default {
                     @click="selectedVenueEvent = item"
                   >
                     <span class="tt-week-event-code">{{ item.code }}</span>
-                    <span class="tt-week-event-meta">{{ item.section || 'Class' }}</span>
-                    <span v-if="item.lecturer && item.lecturer !== 'Faculty Lecturer'" class="tt-week-event-meta">{{ item.lecturer }}</span>
+                    <span class="tt-week-event-meta">{{ item.type === 'class' ? (item.section || 'Class') : (item.courseName || item.title) }}</span>
+                    <span v-if="item.type === 'class' && item.lecturer && item.lecturer !== 'Faculty Lecturer'" class="tt-week-event-meta">{{ item.lecturer }}</span>
                   </button>
                 </div>
               </div>
@@ -681,8 +681,9 @@ export default {
             </div>
             <div class="ven-list" style="gap: calc(6 * var(--u));">
               <p class="ven-name">{{ selectedVenueEvent.courseName || selectedVenueEvent.title }}</p>
-              <p class="ven-location">Section: {{ selectedVenueEvent.section || '-' }}</p>
-              <p class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
+              <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Section: {{ selectedVenueEvent.section || '-' }}</p>
+              <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
+              <p v-else-if="selectedVenueEvent.kodPerkara && selectedVenueEvent.catatan && selectedVenueEvent.kodPerkara !== selectedVenueEvent.catatan" class="ven-location">Remarks: {{ selectedVenueEvent.kodPerkara }}</p>
               <p class="ven-location">Time: {{ selectedVenueEvent.startHour }}:00 - {{ selectedVenueEvent.startHour + selectedVenueEvent.durationHours }}:00</p>
               <p class="ven-location">Room: {{ selectedVenue.id }}</p>
             </div>
