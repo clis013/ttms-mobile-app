@@ -1065,6 +1065,108 @@ const api = {
   },
 
   /**
+   * US017: Analyse Course Enrollment (Admin Only)
+   * Endpoint: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
+   * Aggregates total enrolled students, section count, and per-section
+   * breakdown for every active subject, grouped by student year level
+   * (Year 1 - Year 4 derived from the first digit of the 4-digit course code).
+   */
+  async getCourseEnrollmentAnalysis(options = {}) {
+    if (!this.baseUrl) {
+      throw new Error("Unable to load course enrollment data, please try again later");
+    }
+    const sem = await this.getActiveSessionSemester();
+    const sesi = sem.sesi;
+    const semester = sem.semester;
+    const cacheKey = `course_enrollment_${sesi}_${semester}`;
+
+    return this.cachedFetch(cacheKey, async () => {
+      const rows = await this.getJson("", {
+        entity: "subjek_seksyen",
+        sesi,
+        semester
+      });
+      if (!Array.isArray(rows)) {
+        throw new Error("Invalid course enrollment data received.");
+      }
+
+      const courses = [];
+      for (let i = 0; i < rows.length; i++) {
+        const item = rows[i];
+        if (!item || !item.kod_subjek) continue;
+
+        const code = String(item.kod_subjek).trim();
+        const name = String(item.nama_subjek || code).trim();
+        const rawSections = Array.isArray(item.seksyen_list) ? item.seksyen_list : [];
+
+        // Extract student year from first digit of the 4-digit code (e.g. SECV3104 -> Year 3)
+        const digitMatch = code.match(/\d/);
+        const yrDigit = digitMatch ? Number(digitMatch[0]) : 0;
+        const year = yrDigit >= 1 && yrDigit <= 4 ? `Year ${yrDigit}` : "Other";
+
+        const sectionList = rawSections
+          .filter((s) => s && s.seksyen !== undefined && s.seksyen !== null)
+          .map((s) => {
+            const rawSec = String(s.seksyen).trim();
+            const numSec = Number(rawSec);
+            const padded = Number.isFinite(numSec) && numSec < 10 ? `0${numSec}` : rawSec;
+            const count = Number(s.bil_pelajar) || 0;
+            return {
+              sectionNo: padded,
+              rawSection: rawSec,
+              students: count,
+              lecturer: String(s.pensyarah || "TBA").trim() || "TBA",
+              isLow: count < 15
+            };
+          })
+          .sort((a, b) => {
+            const na = Number(a.rawSection);
+            const nb = Number(b.rawSection);
+            if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+            return a.rawSection.localeCompare(b.rawSection);
+          });
+
+        const sections = sectionList.length || Number(item.bil_seksyen) || 0;
+        const sectionSum = sectionList.reduce((sum, s) => sum + s.students, 0);
+        const students = Number(item.bil_pelajar) || sectionSum;
+        const avgPerSection = sections > 0 ? Math.round(students / sections) : 0;
+
+        let minSectionStudents = 0;
+        let maxSectionStudents = 0;
+        if (sectionList.length) {
+          minSectionStudents = Math.min(...sectionList.map((s) => s.students));
+          maxSectionStudents = Math.max(...sectionList.map((s) => s.students));
+        }
+
+        const lowSectionCount = sectionList.filter((s) => s.isLow).length;
+        const hasLowSection = lowSectionCount > 0;
+        const status = hasLowSection ? "Low Section" : "Normal";
+
+        courses.push({
+          code,
+          name,
+          year,
+          students,
+          sections,
+          avgPerSection,
+          minSectionStudents,
+          maxSectionStudents,
+          lowSectionCount,
+          hasLowSection,
+          status,
+          sectionList
+        });
+      }
+
+      return {
+        sesi,
+        semester,
+        courses
+      };
+    }, options);
+  },
+
+  /**
    * US018 helper: Format 24-hour number (8..18) to short label ("8am", "12pm", "2pm").
    */
   formatHourLabel(hour) {
