@@ -37,9 +37,21 @@ export default {
     clashDemoMode: {
       type: Boolean,
       default: false
+    },
+    lecturerWorkloadData: {
+      type: Object,
+      default: null
+    },
+    lecturerWorkloadLoading: {
+      type: Boolean,
+      default: false
+    },
+    lecturerWorkloadError: {
+      type: String,
+      default: ""
     }
   },
-  emits: ["refresh-clashes", "toggle-clash-demo"],
+  emits: ["refresh-clashes", "toggle-clash-demo", "load-lecturer-workload"],
   data() {
     return {
       activeTab: "workload",
@@ -108,8 +120,6 @@ export default {
       adminLecturerPage: 1,
       adminLecturerPageSize: 10,
       expandedLecturerId: null,
-      lecturerWorkloadLoading: false,
-      lecturerWorkloadError: "",
       lecturerWorkloadSummary: {
         totalLecturers: 0,
         activeCount: 0,
@@ -740,6 +750,21 @@ export default {
       this.loadAnalysisData();
       this.$nextTick(() => this.drawActiveChart());
     },
+    lecturerWorkloadData: {
+      immediate: true,
+      handler(result) {
+        if (result && Array.isArray(result.lecturers)) {
+          this.adminLecturerWorkload = result.lecturers;
+          this.lecturerWorkloadSummary = result.summary || this.lecturerWorkloadSummary;
+          this.$nextTick(() => this.drawActiveChart());
+        }
+      }
+    },
+    lecturerWorkloadLoading(isLoading) {
+      if (!isLoading) {
+        this.$nextTick(() => this.drawActiveChart());
+      }
+    },
     activeTab(newTab) {
       this.chartReady = false;
       this.adminCourseFilterOpen = false;
@@ -963,22 +988,15 @@ export default {
       }
     },
 
-    async loadFacultyLecturerWorkload(forceRefresh = false) {
-      this.lecturerWorkloadLoading = true;
-      this.lecturerWorkloadError = "";
-      this.chartReady = false;
-      try {
-        const result = await api.getFacultyLecturerWorkload({ forceRefresh });
-        if (result && Array.isArray(result.lecturers)) {
-          this.adminLecturerWorkload = result.lecturers;
-          this.lecturerWorkloadSummary = result.summary;
-        }
-      } catch (err) {
-        this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
-      } finally {
-        this.lecturerWorkloadLoading = false;
+    loadFacultyLecturerWorkload(forceRefresh = false) {
+      if (!forceRefresh && this.lecturerWorkloadData && Array.isArray(this.lecturerWorkloadData.lecturers)) {
+        this.adminLecturerWorkload = this.lecturerWorkloadData.lecturers;
+        this.lecturerWorkloadSummary = this.lecturerWorkloadData.summary || this.lecturerWorkloadSummary;
         this.$nextTick(() => this.drawActiveChart());
+        return;
       }
+      this.chartReady = false;
+      this.$emit("load-lecturer-workload", forceRefresh);
     },
 
     drawSecondaryChart() {

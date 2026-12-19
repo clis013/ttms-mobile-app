@@ -1,4 +1,5 @@
 import api from "../../services/api.js";
+import LecturerWorkloadModal from "../../components/LecturerWorkloadModal.js";
 
 /**
  * FILE PURPOSE: Shared Lecturer List Page (Options API for Student, Lecturer, and Admin).
@@ -10,7 +11,28 @@ import api from "../../services/api.js";
  */
 export default {
   name: "LecturerListPage",
-  emits: ["navigate"],
+  components: {
+    LecturerWorkloadModal
+  },
+  props: {
+    currentRole: {
+      type: String,
+      default: "Student"
+    },
+    workloadData: {
+      type: Object,
+      default: null
+    },
+    workloadLoading: {
+      type: Boolean,
+      default: false
+    },
+    workloadError: {
+      type: String,
+      default: ""
+    }
+  },
+  emits: ["navigate", "load-workload"],
   data() {
     return {
       searchQuery: "",
@@ -18,6 +40,7 @@ export default {
       filterMenuOpen: false,
       loading: true,
       errorMessage: "",
+      workloadModalLecturer: null,
 
       filterOptions: [
         { value: "ALL", label: "All Lecturers" },
@@ -27,6 +50,13 @@ export default {
 
       lecturers: []
     };
+  },
+  watch: {
+    currentRole(role) {
+      if (role !== "Admin") {
+        this.workloadModalLecturer = null;
+      }
+    }
   },
   computed: {
     selectedFilterLabel() {
@@ -104,6 +134,19 @@ export default {
       this.searchQuery = "";
       this.selectedFilter = "ALL";
       this.filterMenuOpen = false;
+    },
+
+    openWorkload(lecturer) {
+      this.workloadModalLecturer = {
+        id: lecturer.id,
+        name: lecturer.name,
+        subjectsCount: lecturer.subjectsCount ?? 0,
+        sectionsCount: lecturer.sectionsCount ?? 0
+      };
+    },
+
+    closeWorkload() {
+      this.workloadModalLecturer = null;
     },
 
     openLecturer(lecturer) {
@@ -199,12 +242,14 @@ export default {
 
       <!-- Lecturer Cards -->
       <div v-else-if="filteredLecturers.length" class="lec-list">
-        <button
+        <div
           v-for="lecturer in filteredLecturers"
           :key="lecturer.id"
-          type="button"
+          role="button"
+          tabindex="0"
           class="lec-card lec-card-flush"
           @click="openLecturer(lecturer)"
+          @keydown.enter.prevent="openLecturer(lecturer)"
         >
           <div class="lec-photo-box" :style="{ backgroundColor: lecturer.bgTint || '#1C7CE8' }" aria-hidden="true">
             <svg class="lec-photo-svg" viewBox="0 0 92 108" preserveAspectRatio="xMidYMid slice" fill="none">
@@ -219,13 +264,24 @@ export default {
           <div class="lec-card-info">
             <h2 class="lec-name">{{ lecturer.name }}</h2>
 
-            <div class="lec-meta-lines">
-              <span class="lec-meta-line">Subjects: <strong class="lec-stat-num">{{ lecturer.subjectsCount ?? 0 }}</strong></span>
-              <span class="lec-meta-line">Sections: <strong class="lec-stat-num">{{ lecturer.sectionsCount ?? 0 }}</strong></span>
-              <span class="lec-meta-line">Students: <strong class="lec-stat-num">{{ lecturer.studentsCount ?? 0 }}</strong></span>
+            <div class="lec-card-bottom-row">
+              <div class="lec-meta-lines">
+                <span class="lec-meta-line">Subjects: <strong class="lec-stat-num">{{ lecturer.subjectsCount ?? 0 }}</strong></span>
+                <span class="lec-meta-line">Sections: <strong class="lec-stat-num">{{ lecturer.sectionsCount ?? 0 }}</strong></span>
+                <span class="lec-meta-line">Students: <strong class="lec-stat-num">{{ lecturer.studentsCount ?? 0 }}</strong></span>
+              </div>
+
+              <button
+                v-if="currentRole === 'Admin'"
+                type="button"
+                class="lec-workload-btn"
+                @click.stop="openWorkload(lecturer)"
+              >
+                Workload
+              </button>
             </div>
           </div>
-        </button>
+        </div>
       </div>
 
       <!-- Empty Search State (US006 Alternative Flow 1) -->
@@ -235,6 +291,17 @@ export default {
           Show All Lecturers
         </button>
       </div>
+
+      <!-- Admin-only Lecturer Workload Modal Card -->
+      <lecturer-workload-modal
+        :visible="Boolean(workloadModalLecturer)"
+        :lecturer="workloadModalLecturer"
+        :workload-data="workloadData"
+        :workload-loading="workloadLoading"
+        :workload-error="workloadError"
+        @load-workload="$emit('load-workload', $event)"
+        @close="closeWorkload"
+      ></lecturer-workload-modal>
     </section>
   `
 };
