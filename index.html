@@ -36,7 +36,8 @@
       <div class="container">
         <login-page v-if="route.name === 'login'" @login-success="handleLoginSuccess"></login-page>
 
-        <home-page v-else-if="route.name === 'home'" :current-role="currentRole" @navigate="navigate"></home-page>
+        <home-page v-else-if="route.name === 'home'" :current-role="currentRole" :clash-report="clashReport"
+          :clash-loading="clashLoading" :clash-demo-mode="clashDemoMode" @navigate="navigate"></home-page>
 
         <timetable-page v-else-if="route.name === 'timetable'" :current-role="currentRole"></timetable-page>
 
@@ -52,7 +53,9 @@
         <star-page v-else-if="route.name === 'star'" :current-role="currentRole" @navigate="navigate"></star-page>
 
         <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole"
-          :route-params="route.params"></analysis-page>
+          :route-params="route.params" :clash-report="clashReport" :clash-loading="clashLoading"
+          :clash-error="clashError" :clash-demo-mode="clashDemoMode"
+          @refresh-clashes="runClashScan(true)" @toggle-clash-demo="toggleClashDemo"></analysis-page>
 
         <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"
           @logout="handleLogout"></profile-setting-page>

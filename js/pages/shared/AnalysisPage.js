@@ -1,4 +1,5 @@
 import api from "../../services/api.js";
+import clashDetector from "../../services/clashDetector.js";
 
 /**
  * AnalysisPage.js — FRONTEND VIEW (Options API: Timetable, Workload & Clash Analysis)
@@ -6,9 +7,9 @@ import api from "../../services/api.js";
  * Role-specific inner tabs:
  *   - Student  : Timetable | Clash
  *   - Lecturer : Workload  | Timetable | Clash
- *   - Admin    : Student   | Course    | Clash
- * Uses Google Charts API (`corechart`) with an automatic CSS bar/donut fallback
- * when offline. Calls `api.getWorkloadAnalysis(currentRole)` for live TTMS data.
+ *   - Admin    : Student   | Course    | Lecturer | Clash
+ * Clash tab is strictly read-only: it displays clashes and suggested solutions
+ * that were already detected in advance by clashDetector.js in js/app.js.
  */
 export default {
   name: "AnalysisPage",
@@ -20,8 +21,25 @@ export default {
     routeParams: {
       type: Object,
       default: () => ({})
+    },
+    clashReport: {
+      type: Object,
+      default: null
+    },
+    clashLoading: {
+      type: Boolean,
+      default: false
+    },
+    clashError: {
+      type: String,
+      default: ""
+    },
+    clashDemoMode: {
+      type: Boolean,
+      default: false
     }
   },
+  emits: ["refresh-clashes", "toggle-clash-demo"],
   data() {
     return {
       activeTab: "timetable",
@@ -266,14 +284,41 @@ export default {
       ];
     },
 
-    activeClashes() {
-      if (this.currentRole === "Lecturer") return this.lecturerData.clashes;
-      if (this.currentRole === "Admin") {
-        if (this.adminClashType === "lecturer") return this.adminLecturerClashes;
-        if (this.adminClashType === "venue") return this.adminVenueClashes;
-        return this.adminStudentClashes;
+    hasClashReportForRole() {
+      return Boolean(this.clashReport && this.clashReport.role === this.currentRole);
+    },
+
+    clashLastCheckedLabel() {
+      if (!this.hasClashReportForRole || !this.clashReport.generatedAt) return "";
+      if (this.clashDemoMode || this.clashReport.isDemo) {
+        return "Demo clash schedule preview (sample TTMS data)";
       }
-      return this.studentData.clashes;
+      const timeText = clashDetector.formatTimestamp(this.clashReport.generatedAt);
+      return timeText ? "Auto-checked at " + timeText : "";
+    },
+
+    activeClashes() {
+      if (!this.hasClashReportForRole) return [];
+      if (this.currentRole === "Lecturer") {
+        return this.clashReport.lecturerClashes || [];
+      }
+      if (this.currentRole === "Admin") {
+        if (this.adminClashType === "lecturer") {
+          return this.clashReport.lecturerClashes || [];
+        }
+        if (this.adminClashType === "venue") {
+          return this.clashReport.venueClashes || [];
+        }
+        return this.clashReport.studentClashes || [];
+      }
+      return this.clashReport.studentClashes || [];
+    },
+
+    clashEmptyMessage() {
+      if (this.currentRole === "Admin") {
+        return "No faculty-wide timetable or venue clashes were detected.";
+      }
+      return "No timetable clashes were detected.";
     },
 
     adminClashLabel() {
@@ -570,6 +615,9 @@ export default {
       handler(params) {
         if (params && params.tab === "clash") {
           this.activeTab = "clash";
+          if (params.clashType && ["student", "lecturer", "venue"].includes(params.clashType)) {
+            this.adminClashType = params.clashType;
+          }
         }
       }
     },
@@ -1606,7 +1654,37 @@ export default {
             </span>
           </div>
 
-          <div v-if="activeClashes.length" class="ana-clash-list">
+          <div class="clash-status-row">
+            <p class="clash-status-line">
+              <span v-if="clashLoading && hasClashReportForRole">Checking for timetable &amp; venue updates...</span>
+              <span v-else-if="clashLastCheckedLabel">{{ clashLastCheckedLabel }}</span>
+            </p>
+            <button
+              type="button"
+              class="clash-demo-btn"
+              :class="{ active: clashDemoMode }"
+              @click="$emit('toggle-clash-demo')"
+            >
+              {{ clashDemoMode ? 'Back to Live Data' : 'Preview Clash Demo' }}
+            </button>
+          </div>
+
+          <p v-if="clashError && hasClashReportForRole" class="clash-stale-warning">
+            {{ clashError }} Showing last checked result.
+          </p>
+
+          <div v-if="clashLoading && !hasClashReportForRole" class="ana-empty-box">
+            Detecting timetable and venue clashes...
+          </div>
+
+          <div v-else-if="clashError && !hasClashReportForRole" class="clash-error-box">
+            <p class="clash-error-text">{{ clashError }}</p>
+            <button type="button" class="clash-retry-btn" @click="$emit('refresh-clashes')">
+              Try Again
+            </button>
+          </div>
+
+          <div v-else-if="activeClashes.length" class="ana-clash-list">
             <article
               v-for="item in activeClashes"
               :key="item.id"
@@ -1621,7 +1699,7 @@ export default {
                 <div class="ana-clash-body">
                   <h3 class="ana-clash-title">{{ item.courses }}</h3>
                   <p class="ana-clash-meta">{{ item.slot }} | {{ item.venue }}</p>
-                  <p class="ana-clash-solution">{{ item.solution }}</p>
+                  <p class="ana-clash-solution" :class="{ 'no-solution': item.hasSolution === false }">{{ item.solution }}</p>
                 </div>
                 <svg class="ana-clash-chevron" :class="{ open: expandedClashId === item.id }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
                   <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -1648,7 +1726,7 @@ export default {
 
                 <div class="ana-clash-detail-block">
                   <p class="ana-clash-detail-label">Proposed course-section change list:</p>
-                  <div class="ana-clash-chips">
+                  <div v-if="item.proposedSections && item.proposedSections.length" class="ana-clash-chips">
                     <span
                       v-for="(sec, idx) in item.proposedSections"
                       :key="'prop-' + idx"
@@ -1658,13 +1736,14 @@ export default {
                       {{ sec.code }}
                     </span>
                   </div>
+                  <p v-else class="ana-clash-meta">No solutions available.</p>
                 </div>
               </div>
             </article>
           </div>
 
           <div v-else class="ana-empty-box">
-            No clashes detected.
+            {{ clashEmptyMessage }}
           </div>
         </template>
       </div>
