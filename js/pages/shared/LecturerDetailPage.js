@@ -1,5 +1,4 @@
 import api from "../../services/api.js";
-import LecturerWorkloadModal from "../../components/LecturerWorkloadModal.js";
 
 /**
  * FILE PURPOSE: Shared Lecturer Information & Weekly Schedule Page (Options API — US006).
@@ -14,9 +13,6 @@ import LecturerWorkloadModal from "../../components/LecturerWorkloadModal.js";
  */
 export default {
   name: "LecturerDetailPage",
-  components: {
-    LecturerWorkloadModal
-  },
   props: {
     currentRole: {
       type: String,
@@ -25,25 +21,12 @@ export default {
     routeParams: {
       type: Object,
       default: () => ({})
-    },
-    workloadData: {
-      type: Object,
-      default: null
-    },
-    workloadLoading: {
-      type: Boolean,
-      default: false
-    },
-    workloadError: {
-      type: String,
-      default: ""
     }
   },
-  emits: ["load-workload"],
+  emits: ["navigate"],
   data() {
     return {
       selectedEvent: null,
-      workloadModalOpen: false,
       loading: false,
       hours: [
         "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
@@ -73,30 +56,27 @@ export default {
         sections: Number(this.routeParams.sectionsCount ?? 0),
         students: Number(this.routeParams.studentsCount ?? 0)
       };
-    },
-
-    workloadLecturerTarget() {
-      return {
-        id: this.routeParams.lecturerId || "",
-        name: this.routeParams.lecturerName || "Lecturer",
-        subjectsCount: this.summaryStats.subjects,
-        sectionsCount: this.summaryStats.sections
-      };
     }
   },
   watch: {
-    "routeParams.lecturerId": "loadLecturerData",
-    currentRole(role) {
-      if (role !== "Admin") {
-        this.workloadModalOpen = false;
-      }
-    }
+    "routeParams.lecturerId": "loadLecturerData"
   },
   mounted() {
     this.weekDays = api.getCurrentWeekDays();
     this.loadLecturerData();
   },
   methods: {
+    openWorkload() {
+      this.$emit("navigate", {
+        name: "analysis",
+        params: {
+          tab: "lecturer",
+          lecturerName: this.routeParams.lecturerName || "",
+          lecturerId: this.routeParams.lecturerId || ""
+        }
+      });
+    },
+
     async loadLecturerData() {
       this.taughtSubjects = [];
       this.scheduleEvents = [];
@@ -224,7 +204,7 @@ export default {
                 v-if="currentRole === 'Admin'"
                 type="button"
                 class="lec-workload-btn"
-                @click="workloadModalOpen = true"
+                @click="openWorkload"
               >
                 Workload
               </button>
@@ -336,17 +316,6 @@ export default {
           </div>
         </div>
       </div>
-
-      <!-- Admin-only Lecturer Workload Modal Card -->
-      <lecturer-workload-modal
-        :visible="workloadModalOpen"
-        :lecturer="workloadLecturerTarget"
-        :workload-data="workloadData"
-        :workload-loading="workloadLoading"
-        :workload-error="workloadError"
-        @load-workload="$emit('load-workload', $event)"
-        @close="workloadModalOpen = false"
-      ></lecturer-workload-modal>
     </section>
   `
 };

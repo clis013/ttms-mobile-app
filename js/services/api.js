@@ -2010,18 +2010,37 @@ const api = {
 
         // Build master directory lookup from protected pensyarah endpoint (includes inactive/unassigned)
         const dirById = {};
+        const dirByNormId = {};
+        const dirByNormName = {};
         if (Array.isArray(lecturerRows)) {
           lecturerRows.forEach((l) => {
             if (!l || !l.id) return;
-            dirById[String(l.id).trim()] = l;
+            const idStr = String(l.id).trim();
+            dirById[idStr] = l;
+            const normId = idStr.replace(/^0+/, "");
+            if (normId) dirByNormId[normId] = l;
+            const normName = String(l.name || "").trim().toLowerCase();
+            if (normName && !dirByNormName[normName]) dirByNormName[normName] = l;
           });
         }
 
         const statsById = {};
         statsRows.forEach((row) => {
           if (!row) return;
-          const id = String(row.no_pekerja || row.id || "").trim();
-          if (id) statsById[id] = row;
+          let id = String(row.no_pekerja || row.id || "").trim();
+          if (!id) return;
+          if (!dirById[id]) {
+            const normId = id.replace(/^0+/, "");
+            const statName = String(row.nama || row.name || "").trim().toLowerCase();
+            const matchedDir =
+              (normId && dirByNormId[normId]) ||
+              (statName && dirByNormName[statName]) ||
+              null;
+            if (matchedDir && matchedDir.id) {
+              id = String(matchedDir.id).trim();
+            }
+          }
+          statsById[id] = row;
         });
 
         const allIds = Array.from(new Set([...Object.keys(dirById), ...Object.keys(statsById)]));
@@ -2147,24 +2166,46 @@ const api = {
           };
         });
 
-        lecturers.sort((a, b) => b.weeklyHours - a.weeklyHours || a.name.localeCompare(b.name));
+        // Deduplicate lecturers with the same name (e.g., when stat_lecturers_dayhours uses a different ID than pensyarah)
+        // Prefer the active/higher-workload entry and drop the unassigned duplicate.
+        const dedupedByName = new Map();
+        lecturers.forEach((lec) => {
+          const normName = String(lec.name || "").trim().toLowerCase();
+          if (!normName) {
+            dedupedByName.set(`__id_${lec.id}`, lec);
+            return;
+          }
+          const existing = dedupedByName.get(normName);
+          if (!existing) {
+            dedupedByName.set(normName, lec);
+            return;
+          }
+          const existingScore = (existing.isActive ? 1000 : 0) + (existing.weeklyHours || 0);
+          const nextScore = (lec.isActive ? 1000 : 0) + (lec.weeklyHours || 0);
+          if (nextScore > existingScore) {
+            dedupedByName.set(normName, lec);
+          }
+        });
+        const uniqueLecturers = Array.from(dedupedByName.values());
 
-        const activeLecturers = lecturers.filter((l) => l.isActive);
-        const inactiveLecturers = lecturers.filter((l) => !l.isActive);
-        const overloadedLecturers = lecturers.filter((l) => l.workloadCategory === "Overloaded");
-        const balancedLecturers = lecturers.filter((l) => l.workloadCategory === "Balanced");
+        uniqueLecturers.sort((a, b) => b.weeklyHours - a.weeklyHours || a.name.localeCompare(b.name));
+
+        const activeLecturers = uniqueLecturers.filter((l) => l.isActive);
+        const inactiveLecturers = uniqueLecturers.filter((l) => !l.isActive);
+        const overloadedLecturers = uniqueLecturers.filter((l) => l.workloadCategory === "Overloaded");
+        const balancedLecturers = uniqueLecturers.filter((l) => l.workloadCategory === "Balanced");
         const totalWeeklyHours = activeLecturers.reduce((sum, l) => sum + l.weeklyHours, 0);
         const avgWeeklyHours = activeLecturers.length
           ? Number((totalWeeklyHours / activeLecturers.length).toFixed(1))
           : 0;
-        const maxWeeklyHours = lecturers.length ? Math.max(...lecturers.map((l) => l.weeklyHours)) : 0;
+        const maxWeeklyHours = uniqueLecturers.length ? Math.max(...uniqueLecturers.map((l) => l.weeklyHours)) : 0;
 
         return {
           sesi,
           semester,
-          lecturers,
+          lecturers: uniqueLecturers,
           summary: {
-            totalLecturers: lecturers.length,
+            totalLecturers: uniqueLecturers.length,
             activeCount: activeLecturers.length,
             inactiveCount: inactiveLecturers.length,
             overloadedCount: overloadedLecturers.length,

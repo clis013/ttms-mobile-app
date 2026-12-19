@@ -1,5 +1,4 @@
 import api from "../../services/api.js";
-import LecturerWorkloadModal from "../../components/LecturerWorkloadModal.js";
 
 /**
  * FILE PURPOSE: Shared Lecturer List Page (Options API for Student, Lecturer, and Admin).
@@ -11,28 +10,13 @@ import LecturerWorkloadModal from "../../components/LecturerWorkloadModal.js";
  */
 export default {
   name: "LecturerListPage",
-  components: {
-    LecturerWorkloadModal
-  },
   props: {
     currentRole: {
       type: String,
       default: "Student"
-    },
-    workloadData: {
-      type: Object,
-      default: null
-    },
-    workloadLoading: {
-      type: Boolean,
-      default: false
-    },
-    workloadError: {
-      type: String,
-      default: ""
     }
   },
-  emits: ["navigate", "load-workload"],
+  emits: ["navigate"],
   data() {
     return {
       searchQuery: "",
@@ -40,7 +24,6 @@ export default {
       filterMenuOpen: false,
       loading: true,
       errorMessage: "",
-      workloadModalLecturer: null,
 
       filterOptions: [
         { value: "ALL", label: "All Lecturers" },
@@ -50,13 +33,6 @@ export default {
 
       lecturers: []
     };
-  },
-  watch: {
-    currentRole(role) {
-      if (role !== "Admin") {
-        this.workloadModalLecturer = null;
-      }
-    }
   },
   computed: {
     selectedFilterLabel() {
@@ -137,16 +113,14 @@ export default {
     },
 
     openWorkload(lecturer) {
-      this.workloadModalLecturer = {
-        id: lecturer.id,
-        name: lecturer.name,
-        subjectsCount: lecturer.subjectsCount ?? 0,
-        sectionsCount: lecturer.sectionsCount ?? 0
-      };
-    },
-
-    closeWorkload() {
-      this.workloadModalLecturer = null;
+      this.$emit("navigate", {
+        name: "analysis",
+        params: {
+          tab: "lecturer",
+          lecturerName: lecturer.name || "",
+          lecturerId: lecturer.id || ""
+        }
+      });
     },
 
     openLecturer(lecturer) {
@@ -291,17 +265,6 @@ export default {
           Show All Lecturers
         </button>
       </div>
-
-      <!-- Admin-only Lecturer Workload Modal Card -->
-      <lecturer-workload-modal
-        :visible="Boolean(workloadModalLecturer)"
-        :lecturer="workloadModalLecturer"
-        :workload-data="workloadData"
-        :workload-loading="workloadLoading"
-        :workload-error="workloadError"
-        @load-workload="$emit('load-workload', $event)"
-        @close="closeWorkload"
-      ></lecturer-workload-modal>
     </section>
   `
 };
