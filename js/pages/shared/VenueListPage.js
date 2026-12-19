@@ -61,13 +61,12 @@ export default {
       scheduleViewMode: "weekly",
       scheduleMenuOpen: false,
       selectedDayIndex: api.getTodayWeekdayIndex(),
+      weekOffset: 0,
       hours: [
         "8:00", "9:00", "10:00", "11:00", "12:00", "13:00",
         "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
         "20:00", "21:00", "22:00", "23:00"
       ],
-      weekDays: api.getCurrentWeekDays(),
-      venueSchedules: {},
       venues: []
     };
   },
@@ -94,10 +93,38 @@ export default {
       return `${fmt(sunday)} \u2194 ${fmt(saturday)}`;
     },
 
+    weekDays() {
+      const now = api.getNow();
+      const sunday = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - now.getDay() + this.weekOffset * 7
+      );
+      const keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+      const shorts = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+      return keys.map((key, idx) => {
+        const dt = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + idx);
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, "0");
+        const d = String(dt.getDate()).padStart(2, "0");
+        const isToday =
+          dt.getFullYear() === now.getFullYear() &&
+          dt.getMonth() === now.getMonth() &&
+          dt.getDate() === now.getDate();
+        return {
+          key,
+          short: shorts[idx],
+          dateStr: `${y}-${m}-${d}`,
+          dateNum: d,
+          isWeekend: idx === 0 || idx === 6,
+          isToday
+        };
+      });
+    },
+
     selectedVenueEvents() {
       if (!this.selectedVenue) return [];
-      if (Array.isArray(this.liveVenueSchedule)) return this.liveVenueSchedule;
-      return this.venueSchedules[this.selectedVenue.id] || [];
+      return Array.isArray(this.liveVenueSchedule) ? this.liveVenueSchedule : [];
     },
 
     dailyVenueEvents() {
@@ -190,7 +217,7 @@ export default {
         const results = await Promise.all(
           this.venues.map(async (venue) => {
             const remote = await api.getVenueSchedule(venue.id);
-            const events = Array.isArray(remote) ? remote : (this.venueSchedules[venue.id] || []);
+            const events = Array.isArray(remote) ? remote : [];
             const hasConflict = events.some((evt) => {
               if (evt.day !== this.availDay) return false;
               const evtStart = evt.startHour;
@@ -214,6 +241,7 @@ export default {
       this.liveVenueSchedule = null;
       this.scheduleViewMode = "weekly";
       this.scheduleMenuOpen = false;
+      this.weekOffset = 0;
       try {
         const remote = await api.getVenueSchedule(venue.id);
         if (Array.isArray(remote)) {
@@ -243,6 +271,14 @@ export default {
 
     nextDay() {
       this.selectedDayIndex = (this.selectedDayIndex + 1) % this.weekDays.length;
+    },
+
+    prevWeek() {
+      this.weekOffset -= 1;
+    },
+
+    nextWeek() {
+      this.weekOffset += 1;
     },
 
     openDayFromWeekly(index) {
@@ -563,15 +599,39 @@ export default {
 
         <div class="tt-card">
           <header class="tt-card-header">
-            <div class="tt-weekly-days-row">
-              <div></div>
+            <div
+              class="tt-weekly-days-row"
+              style="grid-template-columns: calc(51.68 * var(--u)) repeat(7, minmax(0, 1fr)); position: relative;"
+            >
+              <div style="display: flex; align-items: center; justify-content: flex-end; padding-right: calc(4 * var(--u));">
+                <button
+                  type="button"
+                  aria-label="Previous week"
+                  @click="prevWeek"
+                  style="border: none; background: transparent; color: var(--maroon); font-size: calc(15 * var(--u)); font-weight: 700; cursor: pointer; padding: calc(4 * var(--u)) calc(6 * var(--u)); line-height: 1;"
+                >
+                  &lt;
+                </button>
+              </div>
               <div
-                v-for="day in weekDays"
+                v-for="(day, idx) in weekDays"
                 :key="day.key"
                 class="tt-week-day-btn"
+                :class="{ active: day.isToday }"
+                :style="day.isWeekend ? 'color: #9CA3AF;' : ''"
+                style="gap: calc(2 * var(--u)); padding: calc(4 * var(--u)) calc(1 * var(--u)); position: relative;"
               >
-                <span>{{ day.short }}</span>
-                <span class="tt-week-day-num">{{ day.dateNum }}</span>
+                <span style="font-size: calc(11 * var(--u));">{{ day.short }}</span>
+                <span style="font-size: calc(7 * var(--u)); font-weight: 600; white-space: nowrap; letter-spacing: -0.02em;">{{ day.dateStr }}</span>
+                <button
+                  v-if="idx === weekDays.length - 1"
+                  type="button"
+                  aria-label="Next week"
+                  @click="nextWeek"
+                  style="position: absolute; top: calc(1 * var(--u)); right: calc(1 * var(--u)); border: none; background: transparent; color: var(--maroon); font-size: calc(15 * var(--u)); font-weight: 700; cursor: pointer; padding: calc(2 * var(--u)) calc(4 * var(--u)); line-height: 1;"
+                >
+                  &gt;
+                </button>
               </div>
             </div>
           </header>
@@ -589,7 +649,7 @@ export default {
               </div>
 
               <!-- Weekly View Columns -->
-              <div class="tt-weekly-cols">
+              <div class="tt-weekly-cols" style="grid-template-columns: repeat(7, minmax(0, 1fr));">
                 <div v-for="day in weekDays" :key="day.key" class="tt-weekly-col">
                   <button
                     v-for="item in eventsForDay(day.key)"
@@ -621,6 +681,7 @@ export default {
             </div>
             <div class="ven-list" style="gap: calc(6 * var(--u));">
               <p class="ven-name">{{ selectedVenueEvent.courseName || selectedVenueEvent.title }}</p>
+              <p class="ven-location">Section: {{ selectedVenueEvent.section || '-' }}</p>
               <p class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
               <p class="ven-location">Time: {{ selectedVenueEvent.startHour }}:00 - {{ selectedVenueEvent.startHour + selectedVenueEvent.durationHours }}:00</p>
               <p class="ven-location">Room: {{ selectedVenue.id }}</p>
