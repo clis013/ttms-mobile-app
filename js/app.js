@@ -15,7 +15,6 @@ import TimetablePage from "./pages/shared/TimetablePage.js";
 import LecturerListPage from "./pages/shared/LecturerListPage.js";
 import LecturerDetailPage from "./pages/shared/LecturerDetailPage.js";
 import VenueListPage from "./pages/shared/VenueListPage.js";
-import StarPage from "./pages/shared/StarPage.js";
 import AnalysisPage from "./pages/shared/AnalysisPage.js";
 import ProfileSettingPage from "./pages/shared/ProfileSettingPage.js";
 import StudentListPage from "./pages/admin/StudentListPage.js";
@@ -37,7 +36,6 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
     "lecturer-detail",
     "students",
     "venues",
-    "star",
     "analysis",
     "profile"
   ];
@@ -49,17 +47,10 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
 
   // BACK BUTTON MAP: Defines which page each inner page returns to when pressing "<"
   const PARENT_ROUTE = {
-    announcement: "home",
-    timetable: "home",
-    curriculum: "home",
-    "curriculum-sections": "curriculum",
-    "curriculum-section-detail": "curriculum-sections",
     lecturers: "home",
     "lecturer-detail": "lecturers",
     students: "home",
-    venues: "home",
-    events: "home",
-    more: "home"
+    venues: "home"
   };
 
   function isAllowedRoute(routeName, role) {
@@ -77,7 +68,6 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
       LecturerListPage,
       LecturerDetailPage,
       VenueListPage,
-      StarPage,
       AnalysisPage,
       ProfileSettingPage,
       StudentListPage
