@@ -36,9 +36,12 @@ export default {
       ],
       // US015: Selected day for personal daily breakdown
       selectedAnalysisDay: "Mon",
-      // US018: Admin Student Density day filter & tapped time slot
+      // US018: Admin Student Density live data, loading/error state, day filter & tapped slot
       adminDensityDay: "ALL",
-      selectedDensityHour: null,
+      selectedDensitySlotKey: null,
+      studentDensity: null,
+      densityLoading: false,
+      densityError: "",
       // US017: Admin Course Enrollment sort & expanded course
       adminCourseSort: "desc",
       expandedCourseCode: null,
@@ -188,26 +191,6 @@ export default {
       },
 
       adminData: {
-        peakHour: "Mon 10:00",
-        peakStudents: 640,
-        offPeakHour: "Thu 16:00",
-        densityByHour: [
-          { label: "8am", students: 390 },
-          { label: "9am", students: 520 },
-          { label: "10am", students: 640 },
-          { label: "11am", students: 580 },
-          { label: "12pm", students: 310 },
-          { label: "2pm", students: 495 },
-          { label: "3pm", students: 430 },
-          { label: "4pm", students: 210 }
-        ],
-        densityByDay: [
-          { day: "Sun", peakSlot: "10:00", students: 410 },
-          { day: "Mon", peakSlot: "10:00", students: 640 },
-          { day: "Tue", peakSlot: "11:00", students: 615 },
-          { day: "Wed", peakSlot: "09:00", students: 540 },
-          { day: "Thu", peakSlot: "10:00", students: 485 }
-        ],
         totalCourses: 42,
         lowEnrollCount: 3,
         highDemandCount: 5,
@@ -403,6 +386,60 @@ export default {
       ];
     },
 
+    activeDensity() {
+      if (!this.studentDensity) {
+        return {
+          hasClasses: false,
+          peakHour: "-",
+          peakStudents: 0,
+          offPeakHour: "-",
+          offPeakStudents: 0,
+          slots: [],
+          totalStudentRecords: 0,
+          sesi: "",
+          semester: ""
+        };
+      }
+      if (this.adminDensityDay === "ALL") {
+        return {
+          hasClasses: this.studentDensity.hasAnyClasses,
+          peakHour: this.studentDensity.peakHour,
+          peakStudents: this.studentDensity.peakStudents,
+          offPeakHour: this.studentDensity.offPeakHour,
+          offPeakStudents: this.studentDensity.offPeakStudents,
+          slots: this.studentDensity.densityByHour || [],
+          totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
+          sesi: this.studentDensity.sesi || "",
+          semester: this.studentDensity.semester || ""
+        };
+      }
+      const dayInfo = this.studentDensity.byDay && this.studentDensity.byDay[this.adminDensityDay];
+      if (!dayInfo) {
+        return {
+          hasClasses: false,
+          peakHour: "-",
+          peakStudents: 0,
+          offPeakHour: "-",
+          offPeakStudents: 0,
+          slots: [],
+          totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
+          sesi: this.studentDensity.sesi || "",
+          semester: this.studentDensity.semester || ""
+        };
+      }
+      return {
+        hasClasses: dayInfo.hasClasses,
+        peakHour: dayInfo.peakHour,
+        peakStudents: dayInfo.peakStudents,
+        offPeakHour: dayInfo.offPeakHour,
+        offPeakStudents: dayInfo.offPeakStudents,
+        slots: dayInfo.slots || [],
+        totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
+        sesi: this.studentDensity.sesi || "",
+        semester: this.studentDensity.semester || ""
+      };
+    },
+
     fallbackBars() {
       if (this.currentRole === "Student" && this.activeTab === "timetable") {
         const max = Math.max(...this.studentData.dailyHours.map((d) => d.hours), 1);
@@ -432,12 +469,15 @@ export default {
         }));
       }
       if (this.currentRole === "Admin" && this.activeTab === "student") {
-        const max = Math.max(...this.adminData.densityByHour.map((h) => h.students), 1);
-        return this.adminData.densityByHour.map((h) => ({
+        const slots = this.activeDensity.slots;
+        const max = Math.max(...slots.map((h) => h.students), 1);
+        const peakCutoff = max * 0.8;
+        return slots.map((h) => ({
+          key: h.key,
           label: h.label,
           value: h.students,
-          pct: Math.round((h.students / max) * 100),
-          color: h.students >= 550 ? "#D97706" : "#0077A8"
+          pct: h.students > 0 ? Math.round((h.students / max) * 100) : 0,
+          color: h.students >= peakCutoff && h.students > 0 ? "#D97706" : "#0077A8"
         }));
       }
       if (this.currentRole === "Admin" && this.activeTab === "course") {
@@ -456,21 +496,13 @@ export default {
       if (this.currentRole === "Student" && this.activeTab === "timetable") return "Daily Class Hours";
       if (this.currentRole === "Lecturer" && this.activeTab === "workload") return "Weekly Hours by Course";
       if (this.currentRole === "Lecturer" && this.activeTab === "timetable") return "Daily Teaching Hours";
-      if (this.currentRole === "Admin" && this.activeTab === "student") return "Students on Campus by Hour";
+      if (this.currentRole === "Admin" && this.activeTab === "student") {
+        return this.adminDensityDay === "ALL"
+          ? "Weekly Students by Hour"
+          : `Students on Campus (${this.adminDensityDay})`;
+      }
       if (this.currentRole === "Admin" && this.activeTab === "course") return "Course Enrollment";
       return "";
-    }
-  },
-  watch: {
-    currentRole() {
-      this.activeTab = this.tabs[0].id;
-      this.chartReady = false;
-      this.loadAnalysisData();
-      this.$nextTick(() => this.drawActiveChart());
-    },
-    activeTab() {
-      this.chartReady = false;
-      this.$nextTick(() => this.drawActiveChart());
     }
   },
   watch: {
@@ -482,14 +514,21 @@ export default {
         }
       }
     },
-    adminDensityDay() {
-      this.$nextTick(() => this.drawActiveChart());
-    },
-    activeTab() {
-      this.$nextTick(() => this.drawActiveChart());
-    },
     currentRole() {
+      this.activeTab = this.tabs[0].id;
+      this.chartReady = false;
+      this.loadAnalysisData();
       this.$nextTick(() => this.drawActiveChart());
+    },
+    activeTab(newTab) {
+      this.chartReady = false;
+      if (this.currentRole === "Admin" && newTab === "student" && !this.studentDensity && !this.densityLoading) {
+        this.loadStudentDensity();
+      }
+      this.$nextTick(() => this.drawActiveChart());
+    },
+    adminDensityDay() {
+      this.filterDensityByDay();
     }
   },
   mounted() {
@@ -518,13 +557,43 @@ export default {
       this.activeTab = tabId;
     },
 
+    filterDensityByDay() {
+      this.selectedDensitySlotKey = null;
+      this.chartReady = false;
+      this.$nextTick(() => this.drawActiveChart());
+    },
+
+    toggleDensitySlot(slotKey) {
+      this.selectedDensitySlotKey = this.selectedDensitySlotKey === slotKey ? null : slotKey;
+    },
+
+    async loadStudentDensity(forceRefresh = false) {
+      this.densityLoading = true;
+      this.densityError = "";
+      this.chartReady = false;
+      try {
+        const result = await api.getStudentDensityAnalysis({ forceRefresh });
+        this.studentDensity = result;
+        this.selectedDensitySlotKey = null;
+        this.$nextTick(() => this.drawActiveChart());
+      } catch (err) {
+        console.log("[US018] Failed to load student density:", err);
+        this.studentDensity = null;
+        this.densityError = "Unable to generate student density analysis, please try again later";
+      } finally {
+        this.densityLoading = false;
+      }
+    },
+
     async loadAnalysisData() {
+      if (this.currentRole === "Admin") {
+        await this.loadStudentDensity();
+        return;
+      }
       const remote = await api.getWorkloadAnalysis(this.currentRole);
       if (!remote) return;
       if (this.currentRole === "Lecturer") {
         this.lecturerData = { ...this.lecturerData, ...remote };
-      } else if (this.currentRole === "Admin") {
-        this.adminData = { ...this.adminData, ...remote };
       } else {
         this.studentData = { ...this.studentData, ...remote };
       }
@@ -534,6 +603,12 @@ export default {
     drawActiveChart() {
       const el = this.$refs.chartBox;
       if (!el || this.activeTab === "clash") return;
+      if (this.currentRole === "Admin" && this.activeTab === "student") {
+        if (this.densityLoading || this.densityError || !this.activeDensity.hasClasses) {
+          this.chartReady = false;
+          return;
+        }
+      }
       if (typeof window.google === "undefined" || !window.google.charts) {
         this.chartReady = false;
         return;
@@ -608,10 +683,31 @@ export default {
         }
 
         const rows = [["Label", "Value", { role: "style" }]];
-        this.fallbackBars.forEach((b) => rows.push([b.label, b.value, b.color]));
+        const bars = this.fallbackBars;
+        bars.forEach((b) => rows.push([b.label, b.value, b.color]));
         data = window.google.visualization.arrayToDataTable(rows);
         chart = new window.google.visualization.ColumnChart(container);
-        chart.draw(data, baseOptions);
+        if (this.currentRole === "Admin" && this.activeTab === "student") {
+          window.google.visualization.events.addListener(chart, "select", () => {
+            const selection = chart.getSelection();
+            if (selection && selection.length && selection[0].row !== null) {
+              const picked = bars[selection[0].row];
+              if (picked && picked.key) {
+                this.toggleDensitySlot(picked.key);
+              }
+            }
+          });
+          chart.draw(data, {
+            ...baseOptions,
+            chartArea: { left: 38, right: 8, top: 12, bottom: 28 },
+            hAxis: {
+              textStyle: { color: "#004763", fontSize: 9 },
+              slantedText: false
+            }
+          });
+        } else {
+          chart.draw(data, baseOptions);
+        }
         this.chartReady = true;
       });
     }
@@ -761,8 +857,13 @@ export default {
         <!-- ==================== ADMIN: STUDENT DENSITY (US018) ==================== -->
         <template v-else-if="currentRole === 'Admin' && activeTab === 'student'">
           <div class="ana-clash-header">
-            <h2 class="ana-section-title">Student Density</h2>
-            <select v-model="adminDensityDay" class="login-input login-select" style="width: auto; height: calc(34 * var(--u)); font-size: calc(12 * var(--u));" aria-label="Filter density by day">
+            <div>
+              <h2 class="ana-section-title">Student Density</h2>
+              <p v-if="studentDensity && !densityLoading && !densityError" class="density-subtitle">
+                {{ studentDensity.sesi }} Sem {{ studentDensity.semester }} · {{ studentDensity.totalStudentRecords }} students
+              </p>
+            </div>
+            <select v-model="adminDensityDay" class="login-input login-select density-day-select" aria-label="Filter density by day">
               <option value="ALL">All Week</option>
               <option value="Mon">Monday</option>
               <option value="Tue">Tuesday</option>
@@ -774,57 +875,138 @@ export default {
             </select>
           </div>
 
-          <div v-if="adminDensityDay === 'Sat' || adminDensityDay === 'Sun'" class="ana-empty-box">
-            No classes scheduled for the selected day. (0 active students)
+          <div v-if="densityLoading" class="ana-empty-box">
+            Loading student density analysis...
+          </div>
+
+          <div v-else-if="densityError" class="density-error-box">
+            <p class="density-error-text">{{ densityError }}</p>
+            <button type="button" class="density-retry-btn" @click="loadStudentDensity(true)">
+              Try Again
+            </button>
+          </div>
+
+          <div v-else-if="!activeDensity.hasClasses" class="density-empty-state">
+            <div class="ana-metrics ana-metrics-three">
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">0</span>
+                <span class="ana-metric-label">Active Students</span>
+              </div>
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">-</span>
+                <span class="ana-metric-label">Peak Hour</span>
+              </div>
+              <div class="ana-metric-box">
+                <span class="ana-metric-val">-</span>
+                <span class="ana-metric-label">Off-Peak</span>
+              </div>
+            </div>
+            <div class="ana-empty-box">
+              No classes scheduled for the selected day.
+            </div>
           </div>
 
           <template v-else>
             <div class="ana-metrics ana-metrics-three">
               <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ adminData.peakHour }}</span>
+                <span class="ana-metric-val">{{ activeDensity.peakHour }}</span>
                 <span class="ana-metric-label">Peak Hour</span>
               </div>
               <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ adminData.peakStudents }}</span>
+                <span class="ana-metric-val">{{ activeDensity.peakStudents }}</span>
                 <span class="ana-metric-label">Peak Students</span>
               </div>
               <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ adminData.offPeakHour }}</span>
+                <span class="ana-metric-val">{{ activeDensity.offPeakHour }}</span>
                 <span class="ana-metric-label">Off-Peak</span>
               </div>
             </div>
 
+            <div v-if="adminDensityDay === 'ALL' && studentDensity && studentDensity.densityByDay" class="density-day-pills">
+              <button
+                v-for="d in studentDensity.densityByDay"
+                :key="d.day"
+                type="button"
+                class="density-day-pill"
+                :class="{ empty: !d.hasClasses }"
+                @click="adminDensityDay = d.day"
+              >
+                <span class="density-pill-day">{{ d.day }}</span>
+                <span class="density-pill-val">{{ d.students }}</span>
+              </button>
+            </div>
+
             <div class="ana-chart-panel">
-              <h2 class="ana-section-title">{{ chartTitle }}</h2>
+              <div class="density-chart-head">
+                <h2 class="ana-section-title">{{ chartTitle }}</h2>
+                <span class="density-chart-hint">Tap bar or slot</span>
+              </div>
               <div class="ana-chart-wrap">
-                <div ref="chartBox" :key="currentRole + '-' + activeTab" class="ana-chart-canvas"></div>
+                <div ref="chartBox" :key="currentRole + '-' + activeTab + '-' + adminDensityDay" class="ana-chart-canvas"></div>
                 <div v-if="!chartReady" class="ana-bars">
-                  <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                    <span class="ana-bar-val">{{ bar.value }}</span>
+                  <button
+                    v-for="bar in fallbackBars"
+                    :key="bar.key"
+                    type="button"
+                    class="ana-bar-col density-bar-btn"
+                    @click="toggleDensitySlot(bar.key)"
+                  >
+                    <span class="ana-bar-val density-bar-val">{{ bar.value }}</span>
                     <div class="ana-bar-track">
                       <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
                     </div>
-                    <span class="ana-bar-label">{{ bar.label }}</span>
-                  </div>
+                    <span class="ana-bar-label density-bar-label">{{ bar.label }}</span>
+                  </button>
                 </div>
               </div>
             </div>
 
             <div class="ana-rows">
               <div
-                v-for="h in adminData.densityByHour"
-                :key="h.label"
-                class="ana-row ana-clash-clickable"
-                style="flex-direction: column; align-items: stretch; gap: calc(6 * var(--u));"
-                @click="selectedDensityHour = (selectedDensityHour === h.label ? null : h.label)"
+                v-for="h in activeDensity.slots"
+                :key="h.key"
+                class="ana-row ana-clash-clickable density-slot-card"
+                :class="{ active: selectedDensitySlotKey === h.key }"
+                @click="toggleDensitySlot(h.key)"
               >
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span class="ana-row-title">{{ h.label }} Time Slot</span>
-                  <span class="ana-row-meta">{{ h.students }} students</span>
+                <div class="density-slot-head">
+                  <div class="ana-row-stack">
+                    <span class="ana-row-title">{{ h.time24 }} ({{ h.label }})</span>
+                    <span class="density-slot-sub">{{ h.classCount }} active {{ h.classCount === 1 ? 'class' : 'classes' }}</span>
+                  </div>
+                  <div class="density-slot-right">
+                    <span class="ana-row-meta">
+                      {{ h.students }} {{ adminDensityDay === 'ALL' ? 'total' : 'students' }}
+                    </span>
+                    <svg class="ana-clash-chevron" :class="{ open: selectedDensitySlotKey === h.key }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+                      <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
                 </div>
-                <p v-if="selectedDensityHour === h.label" class="ana-clash-meta" style="margin: 0;">
-                  Active Classes: SECI1013 (140), SECJ1043 (180), SECR1013 (120)
-                </p>
+
+                <div v-if="selectedDensitySlotKey === h.key" class="density-slot-detail" @click.stop>
+                  <div v-if="adminDensityDay === 'ALL' && h.dayBreakdown && h.dayBreakdown.length" class="density-breakdown-row">
+                    <span v-for="b in h.dayBreakdown" :key="b.day" class="density-breakdown-chip">
+                      {{ b.day }}: {{ b.students }}
+                    </span>
+                  </div>
+
+                  <p class="density-detail-total">
+                    {{ adminDensityDay === 'ALL' ? 'Total Weekly Attendance' : 'Total Active Students' }}: {{ h.students }}
+                  </p>
+
+                  <div v-if="h.classes && h.classes.length" class="density-class-list">
+                    <div v-for="cls in h.classes" :key="cls.subsec" class="density-class-item">
+                      <span class="density-class-name">
+                        {{ cls.code }}<span v-if="cls.section"> (Sec {{ cls.section }})</span>
+                      </span>
+                      <span class="density-class-count">{{ cls.students }}</span>
+                    </div>
+                  </div>
+                  <p v-else class="ana-clash-meta density-no-class-text">
+                    No active classes during this time slot.
+                  </p>
+                </div>
               </div>
             </div>
           </template>

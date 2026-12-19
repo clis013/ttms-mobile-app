@@ -3990,7 +3990,7 @@ button {
   box-shadow: var(--shadow-md);
 }
 
-.star-metric-col + .star-metric-col {
+.star-metric-col+.star-metric-col {
   border-left: 1px solid var(--line);
 }
 
@@ -4370,9 +4370,17 @@ button {
   box-shadow: var(--shadow-sm);
 }
 
-.stat-blue { background-color: var(--accent); }
-.stat-orange { background-color: #C4761A; }
-.stat-pink { background-color: var(--ink); }
+.stat-blue {
+  background-color: var(--accent);
+}
+
+.stat-orange {
+  background-color: #C4761A;
+}
+
+.stat-pink {
+  background-color: var(--ink);
+}
 
 .prof-section-heading,
 .prof-faculty-heading,
@@ -4513,4 +4521,222 @@ button {
 .page-home .star-next-card {
   margin-left: auto;
   margin-right: auto;
+}
+
+
+/* US018: Student Density Analysis */
+.density-subtitle {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4E6B80;
+}
+
+.density-day-select {
+  width: auto;
+  height: 34px;
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+.density-error-box {
+  padding: 14px;
+  border-radius: 12px;
+  background-color: #FEF2F2;
+  border: 1px solid #FECACA;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.density-error-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #991B1B;
+}
+
+.density-retry-btn {
+  border: none;
+  border-radius: 8px;
+  background-color: #0077A8;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.density-empty-state {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.density-day-pills {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.density-day-pill {
+  border: 1px solid #CCE0EE;
+  border-radius: 10px;
+  background-color: #F4F9FC;
+  padding: 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.density-day-pill.empty {
+  background-color: #F5F5F5;
+  border-color: #E5E7EB;
+  color: #9CA3AF;
+}
+
+.density-pill-day {
+  font-size: 10px;
+  font-weight: 700;
+  color: #001540;
+}
+
+.density-day-pill.empty .density-pill-day {
+  color: #9CA3AF;
+}
+
+.density-pill-val {
+  font-size: 10px;
+  font-weight: 600;
+  color: #0077A8;
+}
+
+.density-day-pill.empty .density-pill-val {
+  color: #9CA3AF;
+}
+
+.density-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.density-chart-hint {
+  font-size: 10px;
+  font-weight: 600;
+  color: #5C7388;
+}
+
+.density-bar-btn {
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.density-bar-val {
+  font-size: 8px;
+}
+
+.density-bar-label {
+  font-size: 8px;
+}
+
+.density-slot-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.density-slot-card.active {
+  border-color: #0077A8;
+  background-color: #F5FAFD;
+}
+
+.density-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.density-slot-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: #5C7388;
+}
+
+.density-slot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.density-slot-detail {
+  border-top: 1px solid #DDE8F0;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.density-breakdown-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.density-breakdown-chip {
+  font-size: 10px;
+  font-weight: 700;
+  color: #004763;
+  background-color: #E6F2F8;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+.density-detail-total {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #001540;
+}
+
+.density-class-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.density-class-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #001540;
+  background-color: #FFFFFF;
+  border: 1px solid #E2EEF6;
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.density-class-name {
+  font-weight: 600;
+}
+
+.density-class-count {
+  font-weight: 700;
+  color: #0077A8;
+}
+
+.density-no-class-text {
+  margin: 0;
 }

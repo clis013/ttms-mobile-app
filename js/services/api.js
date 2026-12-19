@@ -824,8 +824,287 @@ const api = {
    */
   async getWorkloadAnalysis(role) {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Fetch stat_lecturers_dayhours / stat_students_dayhours / subjek_seksyen for Google Charts.
+    if (role === "Admin") {
+      return this.getStudentDensityAnalysis();
+    }
+    // TODO (TEAMMATE): Fetch stat_lecturers_dayhours / subjek_seksyen for US015, US016, US017.
     return null;
+  },
+
+  /**
+   * US018 helper: Format 24-hour number (8..18) to short label ("8am", "12pm", "2pm").
+   */
+  formatHourLabel(hour) {
+    const h = Number(hour);
+    if (h === 0) return "12am";
+    if (h < 12) return `${h}am`;
+    if (h === 12) return "12pm";
+    return `${h - 12}pm`;
+  },
+
+  /**
+   * US018 helper: Format 24-hour number (8..18) to 24-hour clock string ("08:00", "14:00").
+   */
+  formatHour24(hour) {
+    const h = Number(hour);
+    return h < 10 ? `0${h}:00` : `${h}:00`;
+  },
+
+  /**
+   * US018: Analyse Student Density (Admin Only)
+   * Endpoint: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
+   * Parses `jsonstr_dtseq` for every student row and calculates unique student
+   * attendance plus active class counts for every (day, hour) slot.
+   */
+  async getStudentDensityAnalysis(options = {}) {
+    if (!this.baseUrl) {
+      throw new Error("Unable to generate student density analysis, please try again later");
+    }
+    const sem = await this.getActiveSessionSemester();
+    const sesi = sem.sesi;
+    const semester = sem.semester;
+    const cacheKey = `student_density_${sesi}_${semester}`;
+
+    return this.cachedFetch(cacheKey, async () => {
+      const rows = await this.getJson("", {
+        entity: "stat_students_dayhours",
+        sesi,
+        semester
+      });
+      if (!Array.isArray(rows)) {
+        throw new Error("Invalid student density data received.");
+      }
+      return this.calculateStudentDensity(rows, sesi, semester);
+    }, options);
+  },
+
+  /**
+   * US018 helper: Compute daily and weekly student density metrics and active
+   * class lists from raw `stat_students_dayhours` JSON rows.
+   */
+  calculateStudentDensity(rows, sesi, semester) {
+    const dayNames = {
+      1: "Sun",
+      2: "Mon",
+      3: "Tue",
+      4: "Wed",
+      5: "Thu",
+      6: "Fri",
+      7: "Sat"
+    };
+    const dayOrder = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const dayBuckets = {};
+
+    for (let i = 0; i < dayOrder.length; i++) {
+      dayBuckets[dayOrder[i]] = {};
+    }
+
+    let minHour = 8;
+    let maxHour = 18;
+    let foundAnySlot = false;
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || !row.jsonstr_dtseq) continue;
+
+      const slots = this.parseJsonField(row.jsonstr_dtseq, []);
+      if (!Array.isArray(slots)) continue;
+
+      // Track counted (day, hour) slots per student so clashes do not double-count headcount
+      const seenSlots = {};
+
+      for (let j = 0; j < slots.length; j++) {
+        const slot = slots[j];
+        if (!slot) continue;
+
+        const dayKey = dayNames[Number(slot.day)];
+        const hour = this.mapTtmsSlotToHour(slot.time);
+        const subsec = String(slot.subsec || "").trim();
+
+        if (!dayKey || hour < 7 || hour > 22) continue;
+
+        if (!foundAnySlot) {
+          minHour = hour;
+          maxHour = hour;
+          foundAnySlot = true;
+        } else {
+          if (hour < minHour) minHour = hour;
+          if (hour > maxHour) maxHour = hour;
+        }
+
+        if (!dayBuckets[dayKey][hour]) {
+          dayBuckets[dayKey][hour] = {
+            hour,
+            students: 0,
+            classCounts: {}
+          };
+        }
+
+        const uniqueKey = `${dayKey}_${hour}`;
+        if (!seenSlots[uniqueKey]) {
+          seenSlots[uniqueKey] = true;
+          dayBuckets[dayKey][hour].students += 1;
+        }
+
+        if (subsec) {
+          dayBuckets[dayKey][hour].classCounts[subsec] =
+            (dayBuckets[dayKey][hour].classCounts[subsec] || 0) + 1;
+        }
+      }
+    }
+
+    if (minHour > 8) minHour = 8;
+    if (maxHour < 17) maxHour = 17;
+
+    const toClassList = (classCounts) => {
+      const list = [];
+      for (const subsec in classCounts) {
+        const dashIndex = subsec.indexOf("-");
+        const code = dashIndex >= 0 ? subsec.substring(0, dashIndex) : subsec;
+        const section = dashIndex >= 0 ? subsec.substring(dashIndex + 1) : "";
+        list.push({
+          subsec,
+          code,
+          section,
+          students: classCounts[subsec]
+        });
+      }
+      list.sort((a, b) => b.students - a.students);
+      return list;
+    };
+
+    const byDay = {};
+    const densityByDay = [];
+    const weekHourTotals = {};
+
+    let weekPeakHour = "-";
+    let weekPeakStudents = 0;
+    let weekOffPeakHour = "-";
+    let weekOffPeakStudents = null;
+    let totalWeeklyAttendances = 0;
+
+    for (let d = 0; d < dayOrder.length; d++) {
+      const dayKey = dayOrder[d];
+      const buckets = dayBuckets[dayKey];
+      const daySlots = [];
+      let dayTotalStudents = 0;
+      let dayPeakHour = "-";
+      let dayPeakStudents = 0;
+      let dayOffPeakHour = "-";
+      let dayOffPeakStudents = null;
+
+      for (let h = minHour; h <= maxHour; h++) {
+        const b = buckets[h];
+        const students = b ? b.students : 0;
+        const classes = b ? toClassList(b.classCounts) : [];
+        const label = this.formatHourLabel(h);
+        const time24 = this.formatHour24(h);
+
+        daySlots.push({
+          key: `${dayKey}-${h}`,
+          day: dayKey,
+          hour: h,
+          label,
+          time24,
+          students,
+          classCount: classes.length,
+          classes
+        });
+
+        dayTotalStudents += students;
+        totalWeeklyAttendances += students;
+
+        if (students > dayPeakStudents) {
+          dayPeakStudents = students;
+          dayPeakHour = time24;
+        }
+        if (students > 0 && (dayOffPeakStudents === null || students < dayOffPeakStudents)) {
+          dayOffPeakStudents = students;
+          dayOffPeakHour = time24;
+        }
+
+        if (students > weekPeakStudents) {
+          weekPeakStudents = students;
+          weekPeakHour = `${dayKey} ${time24}`;
+        }
+        if (students > 0 && (weekOffPeakStudents === null || students < weekOffPeakStudents)) {
+          weekOffPeakStudents = students;
+          weekOffPeakHour = `${dayKey} ${time24}`;
+        }
+
+        if (!weekHourTotals[h]) {
+          weekHourTotals[h] = {
+            hour: h,
+            students: 0,
+            dayBreakdown: [],
+            classCounts: {}
+          };
+        }
+        weekHourTotals[h].students += students;
+        if (students > 0) {
+          weekHourTotals[h].dayBreakdown.push({
+            day: dayKey,
+            students
+          });
+        }
+        if (b) {
+          for (const subsec in b.classCounts) {
+            weekHourTotals[h].classCounts[subsec] =
+              (weekHourTotals[h].classCounts[subsec] || 0) + b.classCounts[subsec];
+          }
+        }
+      }
+
+      byDay[dayKey] = {
+        day: dayKey,
+        hasClasses: dayTotalStudents > 0,
+        totalAttendances: dayTotalStudents,
+        peakHour: dayPeakHour,
+        peakStudents: dayPeakStudents,
+        offPeakHour: dayOffPeakHour,
+        offPeakStudents: dayOffPeakStudents === null ? 0 : dayOffPeakStudents,
+        slots: daySlots
+      };
+
+      densityByDay.push({
+        day: dayKey,
+        peakSlot: dayPeakHour,
+        students: dayPeakStudents,
+        hasClasses: dayTotalStudents > 0
+      });
+    }
+
+    const densityByHour = [];
+    for (let h = minHour; h <= maxHour; h++) {
+      const agg = weekHourTotals[h];
+      const classes = toClassList(agg.classCounts);
+      densityByHour.push({
+        key: `ALL-${h}`,
+        day: "ALL",
+        hour: h,
+        label: this.formatHourLabel(h),
+        time24: this.formatHour24(h),
+        students: agg.students,
+        dayBreakdown: agg.dayBreakdown,
+        classCount: classes.length,
+        classes
+      });
+    }
+
+    return {
+      sesi,
+      semester,
+      totalStudentRecords: rows.length,
+      totalWeeklyAttendances,
+      hasAnyClasses: foundAnySlot,
+      peakHour: weekPeakHour,
+      peakStudents: weekPeakStudents,
+      offPeakHour: weekOffPeakHour,
+      offPeakStudents: weekOffPeakStudents === null ? 0 : weekOffPeakStudents,
+      densityByHour,
+      densityByDay,
+      byDay
+    };
   },
 
   // =========================================================================
