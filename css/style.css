@@ -6293,6 +6293,121 @@ button {
   font-size: calc(10 * var(--u));
   font-weight: 600;
   color: var(--maroon);
+/* Proactive Clash Status & Error Feedback */
+.clash-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px 0;
+}
+
+.clash-status-line {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #5C7388;
+}
+
+.clash-demo-btn {
+  padding: 4px 9px;
+  border: 1px solid #001540;
+  border-radius: 6px;
+  background-color: #FFFFFF;
+  color: #001540;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.clash-demo-btn.active {
+  background-color: #001540;
+  color: #FFFFFF;
+}
+
+.clash-stale-warning {
+  margin: 0 0 8px 0;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9A3412;
+  background-color: #FFF7ED;
+  border: 1px solid #FED7AA;
+  border-radius: 8px;
+}
+
+.clash-error-box {
+  padding: 18px 14px;
+  text-align: center;
+  background-color: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
+}
+
+.clash-error-text {
+  margin: 0 0 10px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #991B1B;
+}
+
+.clash-retry-btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 8px;
+  background-color: #001540;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ana-clash-solution.no-solution {
+  color: #B42318;
+}
+
+/* Admin Home Attention & Alerts Cards (clean previous UI/UX layout) */
+.home-admin-alerts {
+  padding-bottom: calc(92 * var(--u));
+}
+
+.schedule-card.alert-card {
+  height: auto;
+  min-height: calc(64 * var(--u));
+  overflow: hidden;
+  border-radius: calc(16 * var(--u));
+  padding: 0;
+  align-items: stretch;
+}
+
+.alert-card .alert-badge-col {
+  flex: 0 0 calc(78 * var(--u));
+  align-self: stretch;
+  padding: calc(8 * var(--u)) calc(6 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.alert-card .alert-tag-text {
+  padding-right: 0;
+  font-size: calc(10 * var(--u));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.alert-card .schedule-details {
+  padding: calc(10 * var(--u)) calc(14 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u));
+  gap: calc(4 * var(--u));
+  min-width: 0;
+}
+
+.alert-card .schedule-course {
+  margin: 0;
+  font-size: calc(13 * var(--u));
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6327,6 +6442,110 @@ button {
 }
 
 .wl-filter-pills {
+.alert-card .schedule-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+  flex-wrap: nowrap;
+  font-size: calc(11 * var(--u));
+}
+
+.alert-card .schedule-meta-item {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-card .schedule-meta-item:last-child {
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * ADMIN COURSE ENROLLMENT ANALYSIS (US017)
+ * ============================================================================ */
+.ana-filter-wrap {
+  position: relative;
+}
+
+.ana-filter-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  height: calc(32 * var(--u));
+  padding: 0 calc(10 * var(--u));
+  border: 1px solid rgba(0, 21, 64, 0.14);
+  border-radius: calc(10 * var(--u));
+  background-color: #FFFFFF;
+  color: #001540;
+  font-size: calc(11.5 * var(--u));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ana-filter-icon-btn svg {
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
+  flex-shrink: 0;
+}
+
+.ana-filter-icon-btn.active {
+  background-color: #001540;
+  border-color: #001540;
+  color: #FFFFFF;
+}
+
+.ana-filter-badge-txt {
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+}
+
+.ana-filter-dot {
+  position: absolute;
+  top: calc(-3 * var(--u));
+  right: calc(-3 * var(--u));
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+  border-radius: 50%;
+  background-color: #FEB254;
+  border: 1.5px solid #FFFFFF;
+}
+
+.ana-filter-popover {
+  position: absolute;
+  top: calc(38 * var(--u));
+  right: 0;
+  z-index: 30;
+  width: calc(236 * var(--u));
+  padding: calc(12 * var(--u));
+  border-radius: calc(14 * var(--u));
+  background-color: #FFFFFF;
+  border: 1px solid rgba(0, 21, 64, 0.1);
+  box-shadow: 0 calc(8 * var(--u)) calc(22 * var(--u)) rgba(0, 21, 64, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: calc(11 * var(--u));
+}
+
+.ana-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--u));
+}
+
+.ana-filter-group-label {
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6B7890;
+}
+
+.ana-year-pills {
   display: flex;
   flex-wrap: wrap;
   gap: calc(6 * var(--u));
@@ -6446,6 +6665,116 @@ button {
 
 .wl-active-filters {
   display: flex;
+.ana-year-pill {
+  padding: calc(5 * var(--u)) calc(10 * var(--u));
+  border: none;
+  border-radius: 999px;
+  background-color: #EAEEF3;
+  color: #3D4B63;
+  font-size: calc(11 * var(--u));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ana-year-pill.active {
+  background-color: #001540;
+  color: #FFFFFF;
+}
+
+.ana-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+}
+
+.ana-chart-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(2 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background-color: #EAEEF3;
+  flex-shrink: 0;
+}
+
+.ana-chart-toggle-btn {
+  padding: calc(4 * var(--u)) calc(9 * var(--u));
+  border: none;
+  border-radius: calc(6 * var(--u));
+  background: transparent;
+  color: #4D5B73;
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ana-chart-toggle-btn.active {
+  background-color: #001540;
+  color: #FFFFFF;
+}
+
+.ana-legend-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  font-size: calc(10.5 * var(--u));
+  font-weight: 600;
+  color: #6B7890;
+}
+
+.ana-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+}
+
+.ana-course-chart-wrap {
+  height: calc(195 * var(--u));
+}
+
+.ana-course-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--u));
+}
+
+.ana-course-card {
+  border-radius: calc(14 * var(--u));
+  background-color: #F8F7F4;
+  overflow: hidden;
+  transition: box-shadow 0.14s ease;
+}
+
+.ana-course-card.expanded {
+  background-color: #FFFFFF;
+  box-shadow: 0 calc(2 * var(--u)) calc(10 * var(--u)) rgba(0, 21, 64, 0.08);
+}
+
+.ana-course-head-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: calc(12 * var(--u)) calc(12 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  text-align: left;
+  cursor: pointer;
+}
+
+.ana-course-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--u));
+}
+
+.ana-course-code-row {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: calc(6 * var(--u));
 }
@@ -6504,6 +6833,90 @@ button {
 }
 
 .wl-pagination {
+.ana-course-code {
+  font-size: calc(12.5 * var(--u));
+  font-weight: 700;
+  color: #001540;
+}
+
+.ana-course-year-tag {
+  padding: calc(1.5 * var(--u)) calc(7 * var(--u));
+  border-radius: 999px;
+  background-color: #E7F0FA;
+  color: #113C6B;
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+}
+
+.ana-course-low-tag {
+  padding: calc(1.5 * var(--u)) calc(7 * var(--u));
+  border-radius: 999px;
+  background-color: #FDEBCF;
+  color: #8A4B00;
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+}
+
+.ana-course-name {
+  font-size: calc(12 * var(--u));
+  font-weight: 500;
+  color: #3D4B63;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ana-course-sub {
+  font-size: calc(10.8 * var(--u));
+  font-weight: 500;
+  color: #6B7890;
+  font-variant-numeric: tabular-nums;
+}
+
+.ana-course-right {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.ana-course-total {
+  font-size: calc(16 * var(--u));
+  font-weight: 700;
+  color: #001540;
+  line-height: 1.1;
+}
+
+.ana-course-total-lbl {
+  font-size: calc(9.8 * var(--u));
+  font-weight: 600;
+  color: #6B7890;
+}
+
+.ana-course-chevron {
+  flex-shrink: 0;
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
+  color: #6B7890;
+  transition: transform 0.16s ease;
+}
+
+.ana-course-chevron.open {
+  transform: rotate(180deg);
+  color: #001540;
+}
+
+.ana-sec-panel {
+  padding: calc(10 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u));
+  border-top: 1px solid rgba(0, 21, 64, 0.07);
+  background-color: #FCFBF9;
+  display: flex;
+  flex-direction: column;
+  gap: calc(9 * var(--u));
+}
+
+.ana-sec-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6531,4 +6944,195 @@ button {
   font-size: calc(11 * var(--u));
   font-weight: 700;
   color: var(--maroon);
+}
+
+.ana-sec-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  padding: calc(3 * var(--u)) calc(7 * var(--u));
+  border: none;
+  border-radius: calc(6 * var(--u));
+  background: transparent;
+  color: #6B7890;
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ana-sec-sort-btn:hover {
+  background-color: #EAEEF3;
+}
+
+.ana-sec-sort-btn.active {
+  background-color: #E7F0FA;
+  color: #001540;
+}
+
+.ana-sec-sort-arrow {
+  font-size: calc(11 * var(--u));
+  line-height: 1;
+}
+
+.ana-sec-bars {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+
+.ana-sec-row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--u));
+}
+
+.ana-sec-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+  font-size: calc(11.5 * var(--u));
+}
+
+.ana-sec-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  color: #001540;
+}
+
+.ana-sec-lec {
+  font-size: calc(10.5 * var(--u));
+  font-weight: 500;
+  color: #6B7890;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ana-sec-count-wrap {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  font-variant-numeric: tabular-nums;
+}
+
+.ana-sec-low-pill {
+  padding: calc(1 * var(--u)) calc(6 * var(--u));
+  border-radius: 999px;
+  background-color: #FDEBCF;
+  color: #8A4B00;
+  font-size: calc(9.5 * var(--u));
+  font-weight: 700;
+}
+
+.ana-sec-count {
+  min-width: calc(20 * var(--u));
+  text-align: right;
+  font-size: calc(11.5 * var(--u));
+  font-weight: 700;
+  color: #001540;
+}
+
+.ana-sec-track {
+  width: 100%;
+  height: calc(6 * var(--u));
+  border-radius: 999px;
+  background-color: #E8ECF2;
+  overflow: hidden;
+}
+
+.ana-sec-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #0077A8;
+  transition: width 0.2s ease;
+}
+
+.ana-sec-fill-low {
+  background-color: #FEB254;
+}
+
+.ana-sec-pie-wrap {
+  width: 100%;
+  height: calc(170 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ana-sec-pie-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.ana-sec-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(6 * var(--u));
+}
+
+.ana-sec-hl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  padding: calc(4 * var(--u)) calc(9 * var(--u));
+  border-radius: 999px;
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ana-sec-hl-high {
+  background-color: #E7F0FA;
+  color: #001540;
+}
+
+.ana-sec-hl-low {
+  background-color: #FDEBCF;
+  color: #8A4B00;
+}
+
+.ana-sec-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--u));
+}
+
+.ana-sec-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+  padding: calc(5 * var(--u)) calc(8 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background-color: #FFFFFF;
+  border: 1px solid rgba(0, 21, 64, 0.06);
+  font-size: calc(11.5 * var(--u));
+}
+
+.ana-sec-legend-high {
+  background-color: #F0F5FC;
+  border-color: rgba(0, 21, 64, 0.16);
+}
+
+.ana-sec-legend-low {
+  background-color: #FFF8EC;
+  border-color: rgba(254, 178, 84, 0.45);
+}
+
+.ana-sec-high-pill {
+  padding: calc(1 * var(--u)) calc(6 * var(--u));
+  border-radius: 999px;
+  background-color: #001540;
+  color: #FFFFFF;
+  font-size: calc(9.5 * var(--u));
+  font-weight: 700;
 }

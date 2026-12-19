@@ -5,6 +5,8 @@
  * - Handles Back button hierarchy and role switching using Vue state.
  */
 import auth from "./services/auth.js";
+import api from "./services/api.js";
+import clashDetector from "./services/clashDetector.js";
 import BottomNav from "./components/BottomNav.js";
 
 import LoginPage from "./pages/shared/LoginPage.js";
@@ -85,12 +87,24 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
       const initialSession = auth.getSession();
       const isAuthenticated = Boolean(initialSession.authenticated);
       const currentRole = initialSession.role || "Student";
+      const initialUserId = currentRole === "Admin"
+        ? "faculty"
+        : (currentRole === "Lecturer" ? (initialSession.staffNo || initialSession.username) : initialSession.username);
+      const savedClashReport = isAuthenticated
+        ? clashDetector.getSavedReport(currentRole, initialUserId, "", "")
+        : null;
 
       return {
         isAuthenticated,
         currentRole,
         demoRoles: DEMO_ROLES,
         roleMenuOpen: false,
+        clashReport: savedClashReport,
+        clashLoading: false,
+        clashError: "",
+        clashDemoMode: false,
+        clashPollTimer: null,
+        clashUpdateTimer: null,
         route: {
           name: isAuthenticated ? "home" : "login",
           params: {}
@@ -122,11 +136,51 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
       if (typeof window.addEventListener === "function") {
         window.addEventListener("wheel", this.onBackdropWheel, { passive: true });
       }
+
+      // Listen for timetable/venue data updates so clash detection re-runs automatically
+      this.onTtmsDataUpdated = () => {
+        if (!this.isAuthenticated || this.clashLoading || this.clashDemoMode) return;
+        if (this.clashUpdateTimer) {
+          window.clearTimeout(this.clashUpdateTimer);
+        }
+        this.clashUpdateTimer = window.setTimeout(() => {
+          this.clashUpdateTimer = null;
+          if (this.isAuthenticated && !this.clashLoading && !this.clashDemoMode) {
+            this.runClashScan(false);
+          }
+        }, 800);
+      };
+      api.onDataUpdated(this.onTtmsDataUpdated);
+
+      // Proactively detect clashes in advance when app opens with an active session
+      if (this.isAuthenticated) {
+        this.runClashScan(false);
+      }
+
+      // Periodically re-check TTMS data (every 5 min) for updated schedules or venues
+      if (typeof window.setInterval === "function") {
+        this.clashPollTimer = window.setInterval(() => {
+          if (this.isAuthenticated && !this.clashLoading && !this.clashDemoMode) {
+            this.runClashScan(true);
+          }
+        }, 5 * 60 * 1000);
+      }
     },
 
     unmounted() {
       if (this.onBackdropWheel && typeof window.removeEventListener === "function") {
         window.removeEventListener("wheel", this.onBackdropWheel);
+      }
+      if (this.onTtmsDataUpdated) {
+        api.offDataUpdated(this.onTtmsDataUpdated);
+      }
+      if (this.clashPollTimer && typeof window.clearInterval === "function") {
+        window.clearInterval(this.clashPollTimer);
+        this.clashPollTimer = null;
+      }
+      if (this.clashUpdateTimer && typeof window.clearTimeout === "function") {
+        window.clearTimeout(this.clashUpdateTimer);
+        this.clashUpdateTimer = null;
       }
     },
 
@@ -187,8 +241,84 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
           authenticated: this.isAuthenticated,
           role: nextRole
         });
+        if (this.clashDemoMode) {
+          this.clashReport = clashDetector.runDemoDetection(nextRole);
+          this.clashError = "";
+        } else {
+          const nextUserId = nextRole === "Admin"
+            ? "faculty"
+            : (nextRole === "Lecturer" ? (session.staffNo || session.username) : session.username);
+          this.clashReport = clashDetector.getSavedReport(nextRole, nextUserId, "", "");
+          this.clashError = "";
+          if (this.isAuthenticated) {
+            this.runClashScan(false);
+          }
+        }
         if (!isAllowedRoute(this.route.name, nextRole)) {
           this.navigate({ name: "home" });
+        }
+      },
+
+      // Toggle preview of generated clashing TTMS schedules for all 3 roles
+      toggleClashDemo() {
+        const nextMode = !this.clashDemoMode;
+        this.clashError = "";
+        if (nextMode) {
+          try {
+            const demoReport = clashDetector.runDemoDetection(this.currentRole);
+            this.clashDemoMode = true;
+            this.clashLoading = false;
+            this.clashReport = demoReport;
+          } catch (err) {
+            console.error("[ClashDetector] Failed to generate demo clashes:", err);
+            this.clashDemoMode = false;
+            this.clashError = "Failed to load demo clash preview.";
+          }
+        } else {
+          this.clashDemoMode = false;
+          const session = auth.getSession();
+          const role = this.currentRole || session.role || "Student";
+          const userId = role === "Admin"
+            ? "faculty"
+            : (role === "Lecturer" ? (session.staffNo || session.username) : session.username);
+          this.clashReport = clashDetector.getSavedReport(role, userId, "", "");
+          this.runClashScan(false);
+        }
+      },
+
+      // Proactively detects timetable & venue clashes in the background before user views Clash tab
+      async runClashScan(forceRefresh = false) {
+        if (!this.isAuthenticated || this.clashDemoMode) return;
+        const session = auth.getSession();
+        const role = this.currentRole || session.role || "Student";
+        const userId = role === "Admin"
+          ? "faculty"
+          : (role === "Lecturer" ? (session.staffNo || session.username) : session.username);
+
+        // Immediately display previously saved report while checking for updates
+        const cached = clashDetector.getSavedReport(role, userId, "", "");
+        if (cached && (!this.clashReport || this.clashReport.role !== role)) {
+          this.clashReport = cached;
+        }
+
+        this.clashLoading = true;
+        if (!this.clashReport || this.clashReport.role !== role) {
+          this.clashError = "";
+        }
+        try {
+          const report = await clashDetector.runDetection(role, { forceRefresh });
+          // Ignore stale result if the user switched roles or logged out while scanning
+          if (this.isAuthenticated && this.currentRole === role) {
+            this.clashReport = report;
+            this.clashError = "";
+          }
+        } catch (err) {
+          console.warn("[ClashDetector] Background scan failed:", err);
+          if (this.isAuthenticated && this.currentRole === role) {
+            this.clashError = (err && err.message) || "Fail to connect to the data service. Please try again later.";
+          }
+        } finally {
+          this.clashLoading = false;
         }
       },
 
@@ -205,13 +335,22 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
           sessionId: payload.sessionId || "",
           adminSessionId: payload.adminSessionId || ""
         });
+        this.clashReport = null;
+        this.clashError = "";
+        this.clashDemoMode = false;
         this.navigate({ name: "home" });
+        this.runClashScan(true);
       },
 
       // Called when ProfileSettingPage emits "logout" -> clears session and returns to Login
       handleLogout() {
         this.isAuthenticated = false;
         this.roleMenuOpen = false;
+        this.clashReport = null;
+        this.clashLoading = false;
+        this.clashError = "";
+        this.clashDemoMode = false;
+        clashDetector.clearCache();
         auth.clearSession();
         this.navigate({ name: "login" });
       }
