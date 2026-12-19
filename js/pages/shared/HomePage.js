@@ -1,5 +1,6 @@
 import api from "../../services/api.js";
 import auth from "../../services/auth.js";
+import clashDemoData from "../../services/clashDemoData.js";
 
 /**
  * HomePage.js — FRONTEND VIEW (Options API: Role-Based Analytic Dashboard)
@@ -19,6 +20,18 @@ export default {
     currentRole: {
       type: String,
       default: "Student"
+    },
+    clashReport: {
+      type: Object,
+      default: null
+    },
+    clashLoading: {
+      type: Boolean,
+      default: false
+    },
+    clashDemoMode: {
+      type: Boolean,
+      default: false
     }
   },
   emits: ["navigate"],
@@ -31,60 +44,132 @@ export default {
       adminProgrammeCount: 12,
       adminVenueCount: 111,
 
-      // Offline demo schedules (only used when offline/demo account has no live TTMS records)
+      // Sample schedules (displayed when demo/fallback account has no live TTMS records)
       studentSchedules: [
         {
-          id: "sch-1",
-          day: "mon",
-          startHour: 8,
-          durationHours: 1,
-          title: "SECI1013 Discrete Structure",
-          section: "Section 05",
-          venue: "N28 BK2"
+          id: "stu-thu-1",
+          day: "thu",
+          startHour: 10,
+          durationHours: 3,
+          title: "SCSE1224 Computer Organization",
+          section: "Section 01",
+          venue: "N28 BK3"
         },
         {
-          id: "sch-2",
-          day: "mon",
-          startHour: 9,
-          durationHours: 1,
-          title: "SECJ1043 Programming Technique",
-          section: "Section 02",
+          id: "stu-thu-2",
+          day: "thu",
+          startHour: 10,
+          durationHours: 2,
+          title: "SCSE2133 System Analysis & Design",
+          section: "Section 01",
+          venue: "N28 DK1"
+        },
+        {
+          id: "stu-thu-3",
+          day: "thu",
+          startHour: 14,
+          durationHours: 2,
+          title: "SCSE2123 Web Programming",
+          section: "Section 04",
           venue: "N28a BT2"
         },
         {
-          id: "sch-3",
+          id: "stu-mon-1",
           day: "mon",
-          startHour: 10,
+          startHour: 8,
           durationHours: 2,
-          title: "SECR1013 Digital Logic",
-          section: "Section 03",
-          venue: "N28 DK1"
+          title: "SCSE2103 Database",
+          section: "Section 01",
+          venue: "N28 BK2"
+        },
+        {
+          id: "stu-mon-2",
+          day: "mon",
+          startHour: 8,
+          durationHours: 2,
+          title: "SECV2113 Human Computer Interaction",
+          section: "Section 01",
+          venue: "N28a BT1"
+        },
+        {
+          id: "stu-tue-1",
+          day: "tue",
+          startHour: 14,
+          durationHours: 2,
+          title: "SCSE2123 Web Programming",
+          section: "Section 04",
+          venue: "N28a BT2"
+        },
+        {
+          id: "stu-wed-1",
+          day: "wed",
+          startHour: 9,
+          durationHours: 2,
+          title: "SCSR2043 Operating Systems",
+          section: "Section 05",
+          venue: "N28 BK5"
         }
       ],
 
       lecturerSchedules: [
         {
-          id: "lec-sch-1",
-          day: "mon",
+          id: "lec-thu-1",
+          day: "thu",
           startHour: 8,
+          durationHours: 2,
+          title: "SECI1013 Discrete Structure",
+          section: "Section 01",
+          venue: "N28 BK3"
+        },
+        {
+          id: "lec-thu-2",
+          day: "thu",
+          startHour: 11,
           durationHours: 2,
           title: "SECV3104 Application Development",
           section: "Section 01",
           venue: "N28 DK2"
         },
         {
-          id: "lec-sch-2",
+          id: "lec-thu-3",
+          day: "thu",
+          startHour: 14,
+          durationHours: 2,
+          title: "SECV3213 Computer Graphics",
+          section: "Section 02",
+          venue: "N28a BT1"
+        },
+        {
+          id: "lec-mon-1",
           day: "mon",
-          startHour: 10,
+          startHour: 8,
           durationHours: 2,
           title: "SECI1013 Discrete Structure",
-          section: "Section 05",
+          section: "Section 01",
           venue: "N28 BK3"
         },
         {
-          id: "lec-sch-3",
-          day: "mon",
+          id: "lec-tue-1",
+          day: "tue",
           startHour: 14,
+          durationHours: 2,
+          title: "SECV3104 Application Development",
+          section: "Section 01",
+          venue: "N28 DK2"
+        },
+        {
+          id: "lec-tue-2",
+          day: "tue",
+          startHour: 14,
+          durationHours: 2,
+          title: "SECV2113 Human Computer Interaction",
+          section: "Section 03",
+          venue: "Hyflex Room"
+        },
+        {
+          id: "lec-wed-1",
+          day: "wed",
+          startHour: 10,
           durationHours: 2,
           title: "SECV3213 Computer Graphics",
           section: "Section 02",
@@ -144,9 +229,69 @@ export default {
       ];
     },
 
-    // Active timetable blocks (live TTMS array when fetched, otherwise demo fallback)
+    // Active timetable blocks:
+    //   1. Demo clash mode -> generated TTMS-format schedule from clashDemoData.js
+    //   2. Live TTMS data  -> fetched personal timetable when non-empty
+    //   3. Fallback        -> sample multi-day schedule so Home is never empty
     timetableBlocks() {
-      if (Array.isArray(this.rawTimetable)) {
+      if (this.clashDemoMode && this.currentRole !== "Admin") {
+        const demoCourseNames = {
+          SCSE1224: "Computer Organization",
+          SCSE2133: "System Analysis & Design",
+          SCSE2103: "Database",
+          SCSE2123: "Web Programming",
+          SCSR2043: "Operating Systems",
+          SECV2113: "Human Computer Interaction",
+          SECV3104: "Application Development",
+          SECI1013: "Discrete Structure",
+          SECV3213: "Computer Graphics"
+        };
+        const sourceCourses = this.currentRole === "Lecturer"
+          ? clashDemoData.lecturer.assignedCourses
+          : clashDemoData.student.enrolledCourses;
+        const blocks = [];
+        for (let i = 0; i < sourceCourses.length; i++) {
+          const item = sourceCourses[i];
+          const slots = clashDemoData.subjectSchedules[item.label] || [];
+          const paddedSec = String(item.section).padStart(2, "0");
+          const courseName = demoCourseNames[item.code] || item.code;
+          const byDay = {};
+          for (let j = 0; j < slots.length; j++) {
+            const s = slots[j];
+            const dKey = api.mapTtmsDayToKey(s.hari);
+            const hour = api.mapTtmsSlotToHour(s.masa);
+            const venue = (s.ruang && (s.ruang.nama_ruang_singkatan || s.ruang.kod_ruang)) || "TBA";
+            if (!byDay[dKey]) byDay[dKey] = [];
+            byDay[dKey].push({ hour, venue });
+          }
+          for (const dKey in byDay) {
+            const sorted = byDay[dKey].slice().sort((a, b) => a.hour - b.hour);
+            let current = null;
+            for (let k = 0; k < sorted.length; k++) {
+              const slot = sorted[k];
+              if (current && current.startHour + current.durationHours === slot.hour && current.venue === slot.venue) {
+                current.durationHours += 1;
+              } else {
+                if (current) blocks.push(current);
+                current = {
+                  id: `demo-${item.label}-${dKey}-${slot.hour}`,
+                  day: dKey,
+                  startHour: slot.hour,
+                  durationHours: 1,
+                  code: item.code,
+                  title: `${item.code} ${courseName}`,
+                  section: `Section ${paddedSec}`,
+                  venue: slot.venue
+                };
+              }
+            }
+            if (current) blocks.push(current);
+          }
+        }
+        return blocks;
+      }
+
+      if (Array.isArray(this.rawTimetable) && this.rawTimetable.length > 0) {
         return this.rawTimetable;
       }
       return this.currentRole === "Lecturer" ? this.lecturerSchedules : this.studentSchedules;
@@ -237,13 +382,21 @@ export default {
       };
     },
 
+    // Computes Admin Attention & Alerts from proactive clash detection report
+    displayedAdminAlerts() {
+      if (this.clashReport && this.clashReport.role === "Admin") {
+        return this.clashReport.adminAlerts || [];
+      }
+      return [];
+    },
+
     // Computes Today's Snapshot: Class count, Gap hours today, and Clash count
     snapshotMetrics() {
       if (this.currentRole === "Admin") {
         return [
           { value: String(this.adminProgrammeCount), label: "Programmes" },
           { value: String(this.adminVenueCount), label: "Venues" },
-          { value: String(this.adminAlerts.length), label: "Alerts" }
+          { value: String(this.displayedAdminAlerts.length), label: "Alerts" }
         ];
       }
 
@@ -252,23 +405,29 @@ export default {
       const jsToKey = [null, "mon", "tue", "wed", "thu", "fri", null];
       const todayKey = jsToKey[now.getDay()];
 
-      // Count overlapping (day, hour) slots across the personal timetable
-      const slotMap = new Map();
+      // Prefer the pre-detected clash count from clashDetector when available
       let clashCount = 0;
-      blocks.forEach((b) => {
-        const dKey = b.day || b.dayKey;
-        if (!dKey) return;
-        const start = Number(b.startHour) || 8;
-        const dur = Number(b.durationHours) || 1;
-        for (let h = start; h < start + dur; h++) {
-          const key = `${dKey}_${h}`;
-          if (slotMap.has(key)) {
-            clashCount += 1;
-          } else {
-            slotMap.set(key, true);
+      if (this.clashReport && this.clashReport.role === this.currentRole) {
+        clashCount = this.currentRole === "Lecturer"
+          ? (this.clashReport.lecturerClashes || []).length
+          : (this.clashReport.studentClashes || []).length;
+      } else {
+        const slotMap = new Map();
+        blocks.forEach((b) => {
+          const dKey = b.day || b.dayKey;
+          if (!dKey) return;
+          const start = Number(b.startHour) || 8;
+          const dur = Number(b.durationHours) || 1;
+          for (let h = start; h < start + dur; h++) {
+            const key = `${dKey}_${h}`;
+            if (slotMap.has(key)) {
+              clashCount += 1;
+            } else {
+              slotMap.set(key, true);
+            }
           }
-        }
-      });
+        });
+      }
 
       const todayBlocks = todayKey
         ? blocks
@@ -377,8 +536,8 @@ export default {
       this.loadingTimetable = true;
       try {
         const remoteSchedule = await api.getTimetable(this.currentRole, userId);
-        // Adopt live schedule whenever records exist or when viewing the logged-in user's real role
-        if (Array.isArray(remoteSchedule) && (remoteSchedule.length > 0 || session.role === this.currentRole)) {
+        // Adopt live schedule only when actual TTMS records exist; otherwise keep sample fallback
+        if (Array.isArray(remoteSchedule) && remoteSchedule.length > 0) {
           this.rawTimetable = remoteSchedule;
         }
       } catch (err) {
@@ -516,9 +675,13 @@ export default {
       <section v-if="currentRole === 'Admin'" class="home-admin-alerts" aria-labelledby="home-alerts-heading">
         <h2 id="home-alerts-heading" class="home-upcoming-heading">Attention &amp; Alerts</h2>
 
-        <div v-if="adminAlerts.length" class="schedule-list home-admin-list">
+        <div v-if="clashLoading && !displayedAdminAlerts.length" class="empty-state-box home-empty-box">
+          Checking faculty-wide timetables and venues for clashes...
+        </div>
+
+        <div v-else-if="displayedAdminAlerts.length" class="schedule-list home-admin-list">
           <article
-            v-for="alert in adminAlerts"
+            v-for="alert in displayedAdminAlerts"
             :key="alert.id"
             class="schedule-card alert-card"
             role="button"
@@ -541,7 +704,7 @@ export default {
         </div>
 
         <div v-else class="empty-state-box home-empty-box">
-          No timetable clashes or unassigned sections detected.
+          No faculty-wide timetable or venue clashes were detected.
         </div>
       </section>
 
