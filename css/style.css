@@ -2623,6 +2623,11 @@ button {
   min-height: calc(4 * var(--u));
 }
 
+.ana-bar-fill.is-zero {
+  min-height: 0;
+  background-color: transparent;
+}
+
 .ana-bar-label {
   font-size: calc(9.5 * var(--u));
   font-weight: 600;
@@ -5671,6 +5676,107 @@ button {
 
 .wl-lec-badges {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+}
+
+.wl-lec-chevron {
+  margin-right: 0;
+}
+
+.wl-search-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+}
+
+.wl-search-flex {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-search-input {
+  background-color: #F4F1EC;
+}
+
+.wl-lec-course-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--u));
+  margin-top: calc(8 * var(--u));
+}
+
+.wl-lec-course-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+  padding: calc(6 * var(--u)) calc(9 * var(--u));
+  border-radius: calc(9 * var(--u));
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.wl-lec-course-title {
+  display: flex;
+  align-items: baseline;
+  gap: calc(5 * var(--u));
+  flex-wrap: wrap;
+  line-height: 1.25;
+}
+
+.wl-lec-course-code {
+  font-size: calc(10.5 * var(--u));
+  font-weight: 800;
+  color: var(--maroon);
+}
+
+.wl-lec-course-name {
+  font-size: calc(10.5 * var(--u));
+  font-weight: 600;
+  color: #334155;
+}
+
+.wl-lec-course-sec {
+  display: inline-block;
+  align-self: flex-start;
+  padding: calc(1 * var(--u)) calc(6 * var(--u));
+  border-radius: 999px;
+  background-color: #E6F2F8;
+  color: #004763;
+  font-size: calc(9.5 * var(--u));
+  font-weight: 700;
+}
+
+.wl-lec-course-hrs {
+  flex-shrink: 0;
+  padding: calc(2 * var(--u)) calc(7 * var(--u));
+  border-radius: calc(6 * var(--u));
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  font-size: calc(10.5 * var(--u));
+  font-weight: 800;
+  color: #0077A8;
+}
+
+.wl-lec-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  margin-top: calc(2 * var(--u));
+}
+
+.wl-lec-meta-pill {
+  padding: calc(1.5 * var(--u)) calc(6 * var(--u));
+  border-radius: 999px;
+  background-color: #F1F5F9;
+  color: #475569;
+  font-size: calc(9.5 * var(--u));
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .wl-lec-progress-track {

@@ -115,6 +115,7 @@ export default {
       // US016: Admin Faculty-wide Lecturer Workload live data, histogram, filters, pagination & expanded lecturer
       adminLecturerSearch: "",
       adminLecturerFilter: "all",
+      adminLecturerFilterOpen: false,
       adminLecturerRangeFilter: "",
       adminLecturerSort: "highest",
       adminLecturerPage: 1,
@@ -333,7 +334,7 @@ export default {
       return wl.dailyHours.map((d) => {
         let color = "#0077A8";
         if (d.hours === 0) {
-          color = d.isLightest ? "#2EB8AC" : "#CBD5E1";
+          color = "transparent";
         } else if (d.isBusiest) {
           color = "#D97706";
         } else if (d.isLightest) {
@@ -416,6 +417,14 @@ export default {
         list.sort((a, b) => b.consecutiveHours - a.consecutiveHours || b.weeklyHours - a.weeklyHours);
       }
       return list;
+    },
+
+    hasActiveLecturerFilter() {
+      return (
+        this.adminLecturerFilter !== "all" ||
+        this.adminLecturerSort !== "highest" ||
+        Boolean(this.adminLecturerRangeFilter)
+      );
     },
 
     adminLecturerTotalPages() {
@@ -746,6 +755,7 @@ export default {
       this.chartReady = false;
       this.expandedCourseCode = null;
       this.adminCourseFilterOpen = false;
+      this.adminLecturerFilterOpen = false;
       this.adminDensityFilterOpen = false;
       this.loadAnalysisData();
       this.$nextTick(() => this.drawActiveChart());
@@ -1279,7 +1289,6 @@ export default {
                 <span class="wl-submetric-val">{{ activePersonalWorkload.totalSections }}</span>
                 <div class="wl-consecutive-info">
                   <span class="wl-submetric-label">Number of Assigned Sections</span>
-                  <span class="wl-sections-hint">Tap to {{ showAssignedSectionsDetail ? 'hide' : 'view' }} course & section details</span>
                 </div>
                 <svg class="ana-clash-chevron" :class="{ open: showAssignedSectionsDetail }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
                   <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -1332,7 +1341,11 @@ export default {
                   >
                     <span class="ana-bar-val">{{ bar.value }}h</span>
                     <div class="ana-bar-track">
-                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+                      <div
+                        class="ana-bar-fill"
+                        :class="{ 'is-zero': bar.value === 0 }"
+                        :style="{ height: bar.pct + '%', backgroundColor: bar.color }"
+                      ></div>
                     </div>
                     <span class="ana-bar-label">{{ bar.label }}</span>
                   </div>
@@ -1866,12 +1879,9 @@ export default {
               <span class="ana-metric-label">Avg Active Weekly Load</span>
             </div>
 
-            <!-- Graph 1: Workload Range Histogram (Tappable to filter) -->
+            <!-- Graph 1: Workload Range Histogram -->
             <div class="ana-chart-panel">
-              <div class="density-chart-head">
-                <h3 class="ana-section-title">Lecturers by Weekly Hours</h3>
-                <span class="density-chart-hint">Tap bar to filter</span>
-              </div>
+              <h3 class="ana-section-title">Lecturers by Weekly Hours</h3>
               <div class="ana-chart-wrap">
                 <div ref="chartBox" :key="'adm-lec-hist'" class="ana-chart-canvas"></div>
                 <div v-if="!chartReady" class="ana-bars">
@@ -1884,7 +1894,7 @@ export default {
                   >
                     <span class="ana-bar-val">{{ bar.value }}</span>
                     <div class="ana-bar-track">
-                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
+                      <div class="ana-bar-fill" :class="{ 'is-zero': bar.value === 0 }" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
                     </div>
                     <span class="ana-bar-label">{{ bar.label }}</span>
                   </button>
@@ -1903,50 +1913,98 @@ export default {
               </button>
             </div>
 
-            <!-- Search, Filter Pills & Sort Controls (US016 Alt Flows 1 & 2) -->
-            <div class="lec-search-wrap">
-              <input
-                v-model="adminLecturerSearch"
-                type="search"
-                class="lec-search-input"
-                placeholder="Search lecturer name or ID ..."
-                aria-label="Search lecturer workload"
-              />
-            </div>
-
-            <div class="wl-filter-bar">
-              <div class="wl-filter-pills">
-                <button
-                  type="button"
-                  class="wl-filter-pill"
-                  :class="{ active: adminLecturerFilter === 'all' }"
-                  @click="adminLecturerFilter = 'all'"
-                >
-                  All ({{ lecturerWorkloadSummary.totalLecturers }})
-                </button>
-                <button
-                  type="button"
-                  class="wl-filter-pill"
-                  :class="{ active: adminLecturerFilter === 'active' }"
-                  @click="adminLecturerFilter = 'active'"
-                >
-                  Active ({{ lecturerWorkloadSummary.activeCount }})
-                </button>
-                <button
-                  type="button"
-                  class="wl-filter-pill"
-                  :class="{ active: adminLecturerFilter === 'inactive' }"
-                  @click="adminLecturerFilter = 'inactive'"
-                >
-                  Unassigned ({{ lecturerWorkloadSummary.inactiveCount }})
-                </button>
+            <!-- Search Bar + Filter Icon -->
+            <div class="wl-search-row">
+              <div class="lec-search-wrap wl-search-flex">
+                <input
+                  v-model="adminLecturerSearch"
+                  type="search"
+                  class="lec-search-input wl-search-input"
+                  placeholder="Search lecturer name or ID ..."
+                  aria-label="Search lecturer workload"
+                />
               </div>
 
-              <select v-model="adminLecturerSort" class="login-input login-select wl-sort-select" aria-label="Sort lecturer workload">
-                <option value="highest">Highest Teaching Hours</option>
-                <option value="lowest">Lowest Teaching Hours</option>
-                <option value="consecutive">Most Consecutive Hours</option>
-              </select>
+              <div class="ana-filter-wrap">
+                <button
+                  type="button"
+                  class="ana-filter-icon-btn"
+                  :class="{ active: adminLecturerFilterOpen || hasActiveLecturerFilter }"
+                  :aria-expanded="adminLecturerFilterOpen"
+                  aria-label="Filter and sort lecturers"
+                  @click="adminLecturerFilterOpen = !adminLecturerFilterOpen"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                  </svg>
+                  <span v-if="adminLecturerFilter !== 'all'" class="ana-filter-badge-txt">
+                    {{ adminLecturerFilter === 'active' ? 'Active' : 'Unassigned' }}
+                  </span>
+                  <span v-if="hasActiveLecturerFilter" class="ana-filter-dot" aria-hidden="true"></span>
+                </button>
+
+                <div v-if="adminLecturerFilterOpen" class="ana-filter-popover" role="dialog" aria-label="Lecturer Workload Filters">
+                  <div class="ana-filter-group">
+                    <span class="ana-filter-group-label">Status</span>
+                    <div class="ana-year-pills">
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerFilter === 'all' }"
+                        @click="adminLecturerFilter = 'all'"
+                      >
+                        All ({{ lecturerWorkloadSummary.totalLecturers }})
+                      </button>
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerFilter === 'active' }"
+                        @click="adminLecturerFilter = 'active'"
+                      >
+                        Active ({{ lecturerWorkloadSummary.activeCount }})
+                      </button>
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerFilter === 'inactive' }"
+                        @click="adminLecturerFilter = 'inactive'"
+                      >
+                        Unassigned ({{ lecturerWorkloadSummary.inactiveCount }})
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="ana-filter-group">
+                    <span class="ana-filter-group-label">Sort By</span>
+                    <div class="ana-year-pills">
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerSort === 'highest' }"
+                        @click="adminLecturerSort = 'highest'"
+                      >
+                        Highest Hours
+                      </button>
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerSort === 'lowest' }"
+                        @click="adminLecturerSort = 'lowest'"
+                      >
+                        Lowest Hours
+                      </button>
+                      <button
+                        type="button"
+                        class="ana-year-pill"
+                        :class="{ active: adminLecturerSort === 'consecutive' }"
+                        @click="adminLecturerSort = 'consecutive'"
+                      >
+                        Most Consecutive
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- Lecturer Workload List (Paginated 10 per page) -->
@@ -1969,30 +2027,19 @@ export default {
                   <div class="wl-lec-head">
                     <div class="ana-row-stack">
                       <span class="ana-row-title">{{ lec.name }}</span>
-                      <span class="density-slot-sub">
-                        {{ lec.sectionsCount }} sections · {{ lec.coursesCount }} courses · {{ lec.consecutiveHours }}h max consecutive
-                      </span>
+                      <div class="wl-lec-meta-row">
+                        <span class="wl-lec-meta-pill">{{ lec.sectionsCount }} sec</span>
+                        <span class="wl-lec-meta-pill">{{ lec.coursesCount }} courses</span>
+                        <span class="wl-lec-meta-pill">{{ lec.consecutiveHours }}h max streak</span>
+                      </div>
                     </div>
                     <div class="wl-lec-badges">
                       <span class="ven-status-tag" :class="lec.isActive ? (lec.workloadCategory === 'Overloaded' ? 'tag-used' : 'tag-available') : 'tag-past'">
                         {{ lec.isActive ? lec.weeklyHours + ' hrs/wk' : 'Unassigned' }}
                       </span>
-                    </div>
-                  </div>
-
-                  <!-- Compact 5-day sparkline dots (Mon - Fri) -->
-                  <div class="wl-spark-row">
-                    <div v-for="d in lec.dailyHours" :key="lec.id + '-sp-' + d.day" class="wl-spark-item">
-                      <div class="wl-spark-track">
-                        <div
-                          class="wl-spark-fill"
-                          :style="{
-                            height: d.hours > 0 ? Math.min(100, d.hours * 22) + '%' : '0%',
-                            backgroundColor: lec.workloadCategory === 'Overloaded' ? '#D97706' : '#0077A8'
-                          }"
-                        ></div>
-                      </div>
-                      <span class="wl-spark-lbl">{{ d.day.charAt(0) }}</span>
+                      <svg class="ana-clash-chevron wl-lec-chevron" :class="{ open: expandedLecturerId === lec.id }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+                        <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
                     </div>
                   </div>
 
@@ -2009,13 +2056,16 @@ export default {
                         </div>
                       </div>
 
-                      <div v-if="lec.assignedCourses && lec.assignedCourses.length" class="density-class-list">
-                        <div v-for="c in lec.assignedCourses" :key="c.code" class="density-class-item">
+                      <div v-if="lec.assignedCourses && lec.assignedCourses.length" class="wl-lec-course-list">
+                        <div v-for="c in lec.assignedCourses" :key="c.code" class="wl-lec-course-item">
                           <div class="wl-lec-course-info">
-                            <span class="density-class-name">{{ c.code }} {{ c.name }}</span>
-                            <span class="density-slot-sub">Sec {{ c.sections.join(', ') }}</span>
+                            <span class="wl-lec-course-title">
+                              <strong class="wl-lec-course-code">{{ c.code }}</strong>
+                              <span class="wl-lec-course-name">{{ c.name }}</span>
+                            </span>
+                            <span class="wl-lec-course-sec">Sec {{ c.sections.join(', ') }}</span>
                           </div>
-                          <span class="density-class-count">{{ c.hours }}h</span>
+                          <span class="wl-lec-course-hrs">{{ c.hours }}h</span>
                         </div>
                       </div>
                     </template>
