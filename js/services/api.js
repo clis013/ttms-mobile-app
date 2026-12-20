@@ -812,6 +812,8 @@ const api = {
                 isElective: p.isElective,
                 matchSource: p.matchSource,
                 venue: (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA",
+                venueName: (slot.ruang && slot.ruang.nama_ruang) || "",
+                venueCode: (slot.ruang && slot.ruang.kod_ruang) || "",
                 color: p.color
               }));
           })
@@ -836,11 +838,15 @@ const api = {
             title: s.title,
             sections: [s.seksyen],
             venues: [s.venue],
+            venueNames: s.venueName ? [s.venueName] : [],
+            venueCodes: s.venueCode ? [s.venueCode] : [],
             sectionDetails: [
               {
                 section: s.seksyen,
                 lecturer: s.lecturer,
                 venue: s.venue,
+                venueName: s.venueName,
+                venueCode: s.venueCode,
                 studentsCount: s.studentsCount
               }
             ],
@@ -860,11 +866,19 @@ const api = {
               section: s.seksyen,
               lecturer: s.lecturer,
               venue: s.venue,
+              venueName: s.venueName,
+              venueCode: s.venueCode,
               studentsCount: s.studentsCount
             });
           }
           if (!mergedMap[key].venues.includes(s.venue)) {
             mergedMap[key].venues.push(s.venue);
+          }
+          if (s.venueName && !mergedMap[key].venueNames.includes(s.venueName)) {
+            mergedMap[key].venueNames.push(s.venueName);
+          }
+          if (s.venueCode && !mergedMap[key].venueCodes.includes(s.venueCode)) {
+            mergedMap[key].venueCodes.push(s.venueCode);
           }
         }
       });
@@ -1176,8 +1190,10 @@ const api = {
             const dayKey = this.mapTtmsDayToKey(slot.hari);
             const hour = Number(slot.masa) + 6; // masa 2 => 8:00
             const venue = (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA";
+            const venueName = (slot.ruang && slot.ruang.nama_ruang) || "";
+            const venueCode = (slot.ruang && slot.ruang.kod_ruang) || "";
             if (!byDay[dayKey]) byDay[dayKey] = [];
-            byDay[dayKey].push({ hour, venue });
+            byDay[dayKey].push({ hour, venue, venueName, venueCode });
           });
 
           const blocks = [];
@@ -1199,8 +1215,14 @@ const api = {
                   courseName: sub.nama_subjek || sub.kod_subjek,
                   section: `Section ${String(sub.seksyen).padStart(2, "0")}`,
                   studentsCount: sub.bil_pelajar !== undefined ? Number(sub.bil_pelajar) : null,
-                  lecturer: sub.pensyarah || (isLecturer ? (session.fullName || id) : "Faculty Lecturer"),
+                  lecturer: sub.pensyarah || (isLecturer ? (session.fullName || id) : ""),
                   venue: item.venue,
+                  venueName: item.venueName,
+                  venueCode: item.venueCode,
+                  sesi,
+                  semester,
+                  courseProgramme: sub.kod_kursus || "",
+                  courseYear: sub.tahun_kursus || "",
                   color: palette[idx % palette.length]
                 };
               }
@@ -1996,21 +2018,30 @@ const api = {
             });
           }
 
-          // Compute Mon-Fri daily hours & max consecutive hours
+          // Compute Mon-Fri daily hours & max consecutive hours (with day name)
           let weeklyHours = 0;
           let maxConsecutive = 0;
+          let consecutiveDays = [];
           const dailyHours = dayOrder.map((day) => {
             const hrsArr = Array.from(dayHoursMap[day]).sort((a, b) => a - b);
             const hrs = hrsArr.length;
             weeklyHours += hrs;
 
+            let dayMaxStreak = 0;
             let streak = 0;
             for (let i = 0; i < hrsArr.length; i++) {
               streak = i > 0 && hrsArr[i] === hrsArr[i - 1] + 1 ? streak + 1 : 1;
-              if (streak > maxConsecutive) maxConsecutive = streak;
+              if (streak > dayMaxStreak) dayMaxStreak = streak;
+            }
+            if (dayMaxStreak > maxConsecutive) {
+              maxConsecutive = dayMaxStreak;
+              consecutiveDays = [day];
+            } else if (dayMaxStreak > 0 && dayMaxStreak === maxConsecutive) {
+              consecutiveDays.push(day);
             }
             return { day, hours: hrs };
           });
+          const consecutiveDay = consecutiveDays.join(", ");
 
           const assignedCourses = Object.values(courseMap)
             .sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code))
@@ -2058,6 +2089,7 @@ const api = {
             sectionsCount,
             coursesCount,
             consecutiveHours: maxConsecutive,
+            consecutiveDay,
             isActive,
             status: isActive ? "Active" : "Inactive",
             workloadCategory,

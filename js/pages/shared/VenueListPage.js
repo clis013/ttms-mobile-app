@@ -23,6 +23,7 @@ export default {
       availSelectedSlots: [2, 3], // Default: 08:00 AM - 09:50 AM
       availChecked: false,
       availLoading: false,
+      availFormOpen: true,
       liveAvailableVenues: [],
       availDayOptions: [
         { key: "mon", label: "Monday" },
@@ -206,6 +207,7 @@ export default {
 
     async checkVenueAvailability() {
       if (!this.availSelectedSlots.length) return;
+      this.availFormOpen = false;
       this.availLoading = true;
       this.availChecked = true;
       const selectedHours = this.availSelectedSlots
@@ -447,6 +449,30 @@ export default {
         <!-- Check Availability Tab -->
         <div v-else class="ven-avail-wrap">
           <div class="ven-avail-card">
+            <button
+              type="button"
+              class="ven-avail-toggle-btn"
+              :aria-expanded="availFormOpen"
+              @click="availFormOpen = !availFormOpen"
+            >
+              <div class="ven-avail-toggle-info">
+                <span class="ven-avail-toggle-title">Availability Filter</span>
+                <span class="ven-avail-toggle-sub">
+                  {{ (availDayOptions.find((d) => d.key === availDay) || {}).label || availDay }} &bull; {{ availSelectedSlots.length }} {{ availSelectedSlots.length === 1 ? 'slot' : 'slots' }}
+                </span>
+              </div>
+              <svg
+                class="ana-course-chevron"
+                :class="{ open: availFormOpen }"
+                viewBox="0 0 12 8"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <div v-if="availFormOpen" class="ven-avail-body">
             <!-- Weeks Selection -->
             <div class="ven-avail-section">
               <h2 class="ven-avail-heading">1. Weeks Selection</h2>
@@ -540,16 +566,17 @@ export default {
                 </label>
               </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            class="login-submit-btn"
-            :disabled="!availSelectedSlots.length"
-            @click="checkVenueAvailability"
-          >
-            Check Available Venues
-          </button>
+            <button
+              type="button"
+              class="login-submit-btn"
+              :disabled="!availSelectedSlots.length"
+              @click="checkVenueAvailability"
+            >
+              Check Available Venues
+            </button>
+            </div>
+          </div>
 
           <!-- Availability Results -->
           <div v-if="availChecked" class="ven-avail-results">

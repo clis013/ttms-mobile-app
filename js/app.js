@@ -47,6 +47,7 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
 
   // BACK BUTTON MAP: Defines which page each inner page returns to when pressing "<"
   const PARENT_ROUTE = {
+    timetable: "home",
     lecturers: "home",
     "lecturer-detail": "lecturers",
     students: "home",
@@ -192,6 +193,15 @@ import StudentListPage from "./pages/admin/StudentListPage.js";
       },
 
       goBack() {
+        if (
+          this.route.name === "timetable" &&
+          this.currentRole === "Admin" &&
+          this.$refs.timetablePage &&
+          this.$refs.timetablePage.selectedAdminCurriculum
+        ) {
+          this.$refs.timetablePage.backToCurriculumSelect();
+          return;
+        }
         if (
           this.route.name === "venues" &&
           this.$refs.venueListPage &&
