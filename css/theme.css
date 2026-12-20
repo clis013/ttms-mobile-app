@@ -41,7 +41,6 @@
 }
 
 /* Numbers read like data */
-.ana-metric-val,
 .ana-bar-val,
 .tt-time-slot,
 .tt-week-day-num,
@@ -245,19 +244,6 @@
 }
 
 /* ---------- Analysis ---------- */
-.ana-metric-box {
-  background-color: var(--canvas);
-  border: none;
-}
-
-.ana-metric-val {
-  color: var(--ink);
-}
-
-.ana-metric-label {
-  color: var(--ink-3);
-}
-
 .ana-chart-wrap {
   background-color: var(--surface);
   border: none;

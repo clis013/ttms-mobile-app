@@ -91,17 +91,6 @@ export default {
     chartTitle() {
       const prefix = this.adminCourseChartMode === "lowest" ? "Lowest Enrolled" : "Top Enrolled";
       return this.adminCourseYear === "ALL" ? prefix : `${prefix} (${this.adminCourseYear})`;
-    },
-
-    fallbackBars() {
-      const items = this.courseChartItems;
-      const max = Math.max(...items.map((c) => c.students), 1);
-      return items.map((c) => ({
-        label: c.code.slice(0, 8),
-        value: c.students,
-        pct: Math.round((c.students / max) * 100),
-        color: c.hasLowSection ? "#FEB254" : "#0077A8"
-      }));
     }
   },
   watch: {
@@ -141,13 +130,13 @@ export default {
       try {
         const result = await api.getCourseEnrollmentAnalysis();
         this.courses = (result && result.courses) || [];
-        this.$nextTick(() => this.drawChart());
       } catch (err) {
         console.log("[US017] Failed to load course enrollment:", err);
         this.courses = [];
         this.adminCourseError = "Unable to load course enrollment data, please try again later.";
       } finally {
         this.adminCourseLoading = false;
+        this.$nextTick(() => this.drawChart());
       }
     },
 
@@ -180,7 +169,7 @@ export default {
       return list;
     },
 
-    getSectionExtremes(course) {
+    getSectionHighLowEnroll(course) {
       const list = (course && course.sectionList) || [];
       if (!list.length) {
         return { highest: null, lowest: null, hasRange: false };
@@ -207,42 +196,75 @@ export default {
         return;
       }
 
-      window.google.charts.load("current", { packages: ["corechart"] });
-      window.google.charts.setOnLoadCallback(() => {
-        const container = this.$refs.chartBox;
-        if (!container) return;
+      const render = () => {
+        requestAnimationFrame(() => {
+          const container = this.$refs.chartBox;
+          if (!container || this.adminCourseLoading || this.adminCourseError) return;
 
-        const currentItems = this.courseChartItems;
-        if (!currentItems.length) {
-          this.chartReady = false;
-          return;
-        }
+          const currentItems = this.courseChartItems;
+          if (!currentItems.length) {
+            this.chartReady = false;
+            return;
+          }
 
-        const width = container.clientWidth || 310;
-        const height = container.clientHeight || 240;
-        const rows = [["Course", "Students", { role: "style" }, { role: "annotation" }]];
-        currentItems.forEach((c) => {
-          rows.push([c.code, c.students, c.hasLowSection ? "#FEB254" : "#0077A8", String(c.students)]);
+          const width = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 320;
+          const height = container.clientHeight || 240;
+          const rows = [["Course", "Students", { role: "style" }, { role: "annotation" }]];
+          currentItems.forEach((c) => {
+            rows.push([c.code, c.students, c.hasLowSection ? "#FEB254" : "#0077A8", String(c.students)]);
+          });
+
+          const data = window.google.visualization.arrayToDataTable(rows);
+          const chart = new window.google.visualization.BarChart(container);
+          chart.draw(data, {
+            width,
+            height,
+            backgroundColor: "transparent",
+            legend: { position: "none" },
+            chartArea: { left: 72, right: 28, top: 10, bottom: 24 },
+            hAxis: { minValue: 0 }
+          });
+          this.chartReady = true;
         });
+      };
 
-        const data = window.google.visualization.arrayToDataTable(rows);
-        const chart = new window.google.visualization.BarChart(container);
-        chart.draw(data, {
-          width,
-          height,
-          backgroundColor: "transparent",
-          legend: { position: "none" },
-          chartArea: { left: 72, right: 28, top: 10, bottom: 24 },
-          hAxis: { minValue: 0 }
-        });
-        this.chartReady = true;
-      });
+      if (window.google.visualization && window.google.visualization.BarChart) {
+        render();
+      } else {
+        window.google.charts.load("current", { packages: ["corechart"] });
+        window.google.charts.setOnLoadCallback(render);
+      }
     }
   },
   template: `
     <div class="ana-panel-stack">
-      <div class="ana-clash-header">
-        <h2 class="ana-section-title">Course Enrollment</h2>
+      <h2 class="wl-page-heading">Course Enrollment</h2>
+
+      <!-- Search Bar + Filter Icon Next to Search Bar -->
+      <div class="ui-search-row">
+        <div class="ui-search-wrap">
+          <input
+            v-model="adminCourseSearch"
+            type="search"
+            class="ui-search-input"
+            placeholder="Search course code or name..."
+            aria-label="Search course enrollment by code or name"
+          />
+          <button
+            type="button"
+            class="ui-search-icon-btn"
+            :aria-label="adminCourseSearch ? 'Clear search' : 'Search'"
+            @click="adminCourseSearch ? (adminCourseSearch = '') : null"
+          >
+            <svg v-if="!adminCourseSearch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.8-3.8" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
         <!-- Filter Icon Button + Popover (Student Year & Sort Order) -->
         <div class="ui-filter-wrap">
@@ -303,61 +325,22 @@ export default {
         </div>
       </div>
 
-      <!-- Quick Search Box -->
-      <div class="ui-search-wrap">
-        <input
-          v-model="adminCourseSearch"
-          type="search"
-          class="ui-search-input"
-          placeholder="Search course code or name..."
-          aria-label="Search course enrollment by code or name"
-        />
-        <button
-          type="button"
-          class="ui-search-icon-btn"
-          :aria-label="adminCourseSearch ? 'Clear search' : 'Search'"
-          @click="adminCourseSearch ? (adminCourseSearch = '') : null"
-        >
-          <svg v-if="!adminCourseSearch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.8-3.8" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
       <!-- Loading / Exception Error State -->
-      <div v-if="adminCourseLoading" class="ui-empty-box">
-        Loading course enrollment data...
+      <div v-if="adminCourseLoading" class="wl-white-card">
+        <div class="ui-empty-box">Loading course enrollment data...</div>
       </div>
 
-      <div v-else-if="adminCourseError" class="ui-error-box">
-        <p class="ui-error-text">{{ adminCourseError }}</p>
+      <div v-else-if="adminCourseError" class="wl-white-card">
+        <div class="ui-error-box">
+          <p class="ui-error-text">{{ adminCourseError }}</p>
+        </div>
       </div>
 
       <template v-else>
-        <!-- 3 Live Summary KPI Boxes -->
-        <div class="ana-metrics ana-metrics-three">
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ courseEnrollmentSummary.totalCourses }}</span>
-            <span class="ana-metric-label">Courses</span>
-          </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ courseEnrollmentSummary.avgPerSection }}</span>
-            <span class="ana-metric-label">Avg / Sec</span>
-          </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ courseEnrollmentSummary.lowSectionCount }}</span>
-            <span class="ana-metric-label">Low (&lt;15)</span>
-          </div>
-        </div>
-
-        <!-- Google Charts Horizontal Bar Chart with Top / Lowest Switch -->
-        <div v-if="courseChartItems.length" class="ana-chart-panel">
+        <!-- Card 1: Standard Google Charts Horizontal Bar Chart Card -->
+        <div v-if="courseChartItems.length" class="wl-white-card">
           <div class="ana-chart-head">
-            <h3 class="ana-section-title">{{ chartTitle }}</h3>
+            <h3 class="wl-card-heading">{{ chartTitle }}</h3>
             <div class="ana-chart-toggle" role="group" aria-label="Chart enrollment ranking mode">
               <button
                 type="button"
@@ -378,36 +361,43 @@ export default {
             </div>
           </div>
 
-          <div class="ana-legend-inline">
-            <span class="ana-legend-item"><i class="ana-dot" style="background-color: #0077A8;"></i>Normal</span>
-            <span class="ana-legend-item"><i class="ana-dot" style="background-color: #FEB254;"></i>Has Low Sec (&lt;15)</span>
+          <div class="wl-legend-row">
+            <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-normal"></span>Normal</span>
+            <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-lowsec"></span>Has Low Sec (&lt;15)</span>
           </div>
 
           <div class="ana-chart-wrap ana-course-chart-wrap">
             <div ref="chartBox" :key="'course-' + adminCourseYear + '-' + adminCourseChartMode" class="ana-chart-canvas"></div>
-            <div v-if="!chartReady" class="ana-bars">
-              <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                <span class="ana-bar-val">{{ bar.value }}</span>
-                <div class="ana-bar-track">
-                  <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                </div>
-                <span class="ana-bar-label">{{ bar.label }}</span>
-              </div>
-            </div>
           </div>
         </div>
 
-        <!-- Ranked Course List with Expandable Section Distribution -->
-        <div v-if="sortedAdminCourses.length" class="ana-course-list">
+        <!-- Card 2: Connected 3-Column Summary Card -->
+        <div class="density-summary-card">
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ courseEnrollmentSummary.totalCourses }}</span>
+            <span class="density-summary-lbl">Courses</span>
+          </div>
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ courseEnrollmentSummary.avgPerSection }}</span>
+            <span class="density-summary-lbl">Avg / Sec</span>
+          </div>
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ courseEnrollmentSummary.lowSectionCount }}</span>
+            <span class="density-summary-lbl">Low (&lt;15)</span>
+          </div>
+        </div>
+
+        <!-- Card 3+: Standalone White Course Cards with Sortable Section Breakdown -->
+        <div v-if="sortedAdminCourses.length" class="density-slot-list">
           <article
             v-for="c in sortedAdminCourses"
             :key="c.code"
-            class="ana-course-card"
+            class="density-slot-card"
             :class="{ expanded: expandedCourseCode === c.code }"
           >
             <button
               type="button"
-              class="ana-course-head-btn"
+              class="density-slot-head-btn"
               :aria-expanded="expandedCourseCode === c.code"
               @click="expandedCourseCode = (expandedCourseCode === c.code ? null : c.code)"
             >
@@ -441,10 +431,10 @@ export default {
               </svg>
             </button>
 
-            <!-- Section-Level Enrollment Breakdown (Borderless Sortable List) -->
-            <div v-if="expandedCourseCode === c.code" class="ana-sec-panel">
+            <!-- Section-Level Enrollment Breakdown (Sortable List with Dividers) -->
+            <div v-if="expandedCourseCode === c.code" class="density-slot-body">
               <template v-if="c.sectionList && c.sectionList.length">
-                <div class="ana-sec-panel-head">
+                <div class="density-cls-head">
                   <button
                     type="button"
                     class="ana-sec-sort-btn"
@@ -469,44 +459,44 @@ export default {
                   </button>
                 </div>
 
-                <div class="ana-sec-legend-list">
+                <div class="density-cls-list">
                   <div
                     v-for="sec in sortedSectionsForCourse(c)"
                     :key="c.code + '-' + sec.sectionNo"
-                    class="ana-sec-legend-row"
+                    class="density-cls-row"
                     :class="{
-                      'ana-sec-legend-high': getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).highest.sectionNo,
-                      'ana-sec-legend-low': getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).lowest.sectionNo
+                      'ana-sec-legend-high': getSectionHighLowEnroll(c).hasRange && sec.sectionNo === getSectionHighLowEnroll(c).highest.sectionNo,
+                      'ana-sec-legend-low': getSectionHighLowEnroll(c).hasRange && sec.sectionNo === getSectionHighLowEnroll(c).lowest.sectionNo
                     }"
                   >
                     <span class="ana-sec-label">
-                      <strong>Sec {{ sec.sectionNo }}</strong>
+                      <strong class="density-cls-code">Sec {{ sec.sectionNo }}</strong>
                       <span class="ana-sec-lec">{{ sec.lecturer }}</span>
                     </span>
                     <span class="ana-sec-count-wrap">
                       <span
-                        v-if="getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).highest.sectionNo"
+                        v-if="getSectionHighLowEnroll(c).hasRange && sec.sectionNo === getSectionHighLowEnroll(c).highest.sectionNo"
                         class="ana-sec-high-pill"
                       >High</span>
                       <span
-                        v-else-if="getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).lowest.sectionNo"
+                        v-else-if="getSectionHighLowEnroll(c).hasRange && sec.sectionNo === getSectionHighLowEnroll(c).lowest.sectionNo"
                         class="ana-sec-low-pill"
                       >Low</span>
-                      <span class="ana-sec-count">{{ sec.students }}</span>
+                      <span class="density-cls-count">{{ sec.students }}</span>
                     </span>
                   </div>
                 </div>
               </template>
 
-              <p v-else class="ui-empty-box" style="padding: calc(8 * var(--u)) 0;">
+              <p v-else class="ui-empty-box" style="padding: calc(10 * var(--u)) 0;">
                 No section records found.
               </p>
             </div>
           </article>
         </div>
 
-        <div v-else class="ui-empty-box">
-          No courses found for the selected year or search filter.
+        <div v-else class="wl-white-card">
+          <div class="ui-empty-box">No courses found for the selected year or search filter.</div>
         </div>
       </template>
     </div>

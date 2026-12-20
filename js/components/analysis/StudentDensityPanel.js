@@ -166,11 +166,24 @@ export default {
       for (let i = 0; i < raw.length; i++) {
         map[raw[i].day] = Number(raw[i].students) || 0;
       }
+      const dayColors = {
+        Mon: "#0B5C8E",
+        Tue: "#42A5E5",
+        Wed: "#2EB8AC",
+        Thu: "#F5A642",
+        Fri: "#1E3A5F",
+        Sat: "#7C3AED",
+        Sun: "#94A3B8"
+      };
       const baseDays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-      const metrics = baseDays.map((d) => ({ day: d, students: map[d] || 0 }));
-      if (map.Sat > 0) metrics.push({ day: "Sat", students: map.Sat });
-      if (map.Sun > 0) metrics.push({ day: "Sun", students: map.Sun });
-      return metrics;
+      const metrics = baseDays.map((d) => ({ day: d, students: map[d] || 0, color: dayColors[d] }));
+      if (map.Sat > 0) metrics.push({ day: "Sat", students: map.Sat, color: dayColors.Sat });
+      if (map.Sun > 0) metrics.push({ day: "Sun", students: map.Sun, color: dayColors.Sun });
+      const total = metrics.reduce((sum, m) => sum + m.students, 0);
+      return metrics.map((m) => ({
+        ...m,
+        pct: total > 0 ? Number(((m.students / total) * 100).toFixed(2)) : 0
+      }));
     },
 
     async loadStudentDensity(forceRefresh = false) {
@@ -181,13 +194,13 @@ export default {
         const result = await api.getStudentDensityAnalysis({ forceRefresh });
         this.studentDensity = result;
         this.selectedDensitySlotKey = null;
-        this.$nextTick(() => this.drawChart());
       } catch (err) {
         console.log("[US018] Failed to load student density:", err);
         this.studentDensity = null;
         this.densityError = "Unable to generate student density analysis, please try again later";
       } finally {
         this.densityLoading = false;
+        this.$nextTick(() => this.drawChart());
       }
     },
 
@@ -202,54 +215,60 @@ export default {
         return;
       }
 
-      window.google.charts.load("current", { packages: ["corechart"] });
-      window.google.charts.setOnLoadCallback(() => {
-        const container = this.$refs.chartBox;
-        if (!container) return;
+      const render = () => {
+        requestAnimationFrame(() => {
+          const container = this.$refs.chartBox;
+          if (!container || this.densityLoading || this.densityError) return;
 
-        const bars = this.fallbackBars;
-        if (!bars.length) {
-          this.chartReady = false;
-          return;
-        }
-
-        const width = container.clientWidth || 310;
-        const height = container.clientHeight || 205;
-        const rows = [["Label", "Value", { role: "style" }, { role: "annotation" }]];
-        bars.forEach((b) => rows.push([b.label, b.value, b.color, String(b.value)]));
-
-        const data = window.google.visualization.arrayToDataTable(rows);
-        const chart = new window.google.visualization.ColumnChart(container);
-        window.google.visualization.events.addListener(chart, "select", () => {
-          const selection = chart.getSelection();
-          if (selection && selection.length && selection[0].row !== null) {
-            const picked = bars[selection[0].row];
-            if (picked && picked.key) {
-              this.toggleDensitySlot(picked.key);
-            }
+          const bars = this.fallbackBars;
+          if (!bars.length) {
+            this.chartReady = false;
+            return;
           }
+
+          const width = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 320;
+          const height = container.clientHeight || 225;
+
+          const rows = [["Label", "Value", { role: "style" }, { role: "annotation" }]];
+          bars.forEach((b) => rows.push([b.label, b.value, b.color, String(b.value)]));
+
+          const data = window.google.visualization.arrayToDataTable(rows);
+          const chart = new window.google.visualization.ColumnChart(container);
+          window.google.visualization.events.addListener(chart, "select", () => {
+            const selection = chart.getSelection();
+            if (selection && selection.length && selection[0].row !== null) {
+              const picked = bars[selection[0].row];
+              if (picked && picked.key) {
+                this.toggleDensitySlot(picked.key);
+              }
+            }
+          });
+          chart.draw(data, {
+            width,
+            height,
+            backgroundColor: "transparent",
+            legend: { position: "none" },
+            chartArea: { left: 42, right: 6, top: 18, bottom: 32 },
+            vAxis: { minValue: 0 }
+          });
+          this.chartReady = true;
         });
-        chart.draw(data, {
-          width,
-          height,
-          backgroundColor: "transparent",
-          legend: { position: "none" },
-          chartArea: { left: 38, right: 10, top: 16, bottom: 28 },
-          vAxis: { minValue: 0 }
-        });
-        this.chartReady = true;
-      });
+      };
+
+      if (window.google.visualization && window.google.visualization.ColumnChart) {
+        render();
+      } else {
+        window.google.charts.load("current", { packages: ["corechart"] });
+        window.google.charts.setOnLoadCallback(render);
+      }
     }
   },
   template: `
     <div class="ana-panel-stack">
       <div class="ana-clash-header">
-        <div>
-          <h2 class="ana-section-title">Student Density</h2>
-          <p v-if="studentDensity && !densityLoading && !densityError" class="density-subtitle">
-            {{ studentDensity.sesi }} Sem {{ studentDensity.semester }} · {{ studentDensity.totalStudentRecords }} students
-          </p>
-        </div>
+        <h2 class="wl-page-heading">
+          {{ adminDensityDay === 'ALL' ? 'Weekly Student Density' : (adminDensityDay + ' Student Density') }}
+        </h2>
 
         <!-- Filter Icon Button + Popover (Day & Time Slot Selection) -->
         <div class="ui-filter-wrap">
@@ -304,94 +323,84 @@ export default {
         </div>
       </div>
 
-      <div v-if="densityLoading" class="ui-empty-box">
-        Loading student density analysis...
+      <div v-if="densityLoading" class="wl-white-card">
+        <div class="ui-empty-box">Loading student density analysis...</div>
       </div>
 
-      <div v-else-if="densityError" class="ui-error-box">
-        <p class="ui-error-text">{{ densityError }}</p>
-        <button type="button" class="ui-retry-btn" @click="loadStudentDensity(true)">
-          Try Again
-        </button>
+      <div v-else-if="densityError" class="wl-white-card">
+        <div class="ui-error-box">
+          <p class="ui-error-text">{{ densityError }}</p>
+          <button type="button" class="ui-retry-btn" @click="loadStudentDensity(true)">
+            Try Again
+          </button>
+        </div>
       </div>
 
       <div v-else-if="!activeDensity.hasClasses" class="density-empty-state">
-        <div class="ana-metrics ana-metrics-three">
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">0</span>
-            <span class="ana-metric-label">Active Students</span>
+        <div class="density-summary-card">
+          <div class="density-summary-col">
+            <span class="density-summary-val">-</span>
+            <span class="density-summary-lbl">Peak hour</span>
           </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">-</span>
-            <span class="ana-metric-label">Peak Hour</span>
+          <div class="density-summary-col">
+            <span class="density-summary-val">0</span>
+            <span class="density-summary-lbl">Peak students</span>
           </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">-</span>
-            <span class="ana-metric-label">Off-Peak</span>
+          <div class="density-summary-col">
+            <span class="density-summary-val">-</span>
+            <span class="density-summary-lbl">Off-Peak hour</span>
           </div>
         </div>
-        <div class="ui-empty-box">
-          No classes scheduled for the selected day.
+        <div class="wl-white-card">
+          <div class="ui-empty-box">No classes scheduled for the selected day.</div>
         </div>
       </div>
 
       <template v-else>
-        <div class="ana-metrics ana-metrics-three">
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ activeDensity.peakHour }}</span>
-            <span class="ana-metric-label">Peak Hour</span>
+        <!-- Card 1: Google ColumnChart + Peak/Normal Legend -->
+        <div class="wl-white-card">
+          <div class="wl-legend-row">
+            <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-busy"></span>Peak (≥80% max)</span>
+            <span class="wl-legend-item"><span class="wl-legend-dot wl-dot-normal"></span>Normal</span>
           </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ activeDensity.peakStudents }}</span>
-            <span class="ana-metric-label">Peak Students</span>
-          </div>
-          <div class="ana-metric-box">
-            <span class="ana-metric-val">{{ activeDensity.offPeakHour }}</span>
-            <span class="ana-metric-label">Off-Peak</span>
-          </div>
-        </div>
 
-        <div class="ana-chart-panel">
-          <div class="density-chart-head">
-            <h2 class="ana-section-title">{{ chartTitle }}</h2>
-          </div>
-          <div class="ana-chart-wrap">
+          <div class="density-chart-wrap">
             <div ref="chartBox" :key="'density-' + adminDensityDay + '-' + adminDensitySlot" class="ana-chart-canvas"></div>
-            <div v-if="!chartReady" class="ana-bars">
-              <button
-                v-for="bar in fallbackBars"
-                :key="bar.key"
-                type="button"
-                class="ana-bar-col density-bar-btn"
-                @click="toggleDensitySlot(bar.key)"
-              >
-                <span class="ana-bar-val density-bar-val">{{ bar.value }}</span>
-                <div class="ana-bar-track">
-                  <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                </div>
-                <span class="ana-bar-label density-bar-label">{{ bar.label }}</span>
-              </button>
-            </div>
           </div>
         </div>
 
-        <div class="ana-course-list">
+        <!-- Card 2: Connected 3-Column Summary Card -->
+        <div class="density-summary-card">
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ activeDensity.peakHour }}</span>
+            <span class="density-summary-lbl">Peak hour</span>
+          </div>
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ activeDensity.peakStudents }}</span>
+            <span class="density-summary-lbl">Peak students</span>
+          </div>
+          <div class="density-summary-col">
+            <span class="density-summary-val">{{ activeDensity.offPeakHour }}</span>
+            <span class="density-summary-lbl">Off-Peak hour</span>
+          </div>
+        </div>
+
+        <!-- Card 3+: Expandable Time Slot Cards -->
+        <div class="density-slot-list">
           <article
             v-for="h in filteredDensitySlots"
             :key="h.key"
-            class="ana-course-card"
+            class="density-slot-card"
             :class="{ expanded: selectedDensitySlotKey === h.key }"
           >
             <button
               type="button"
-              class="ana-course-head-btn"
+              class="density-slot-head-btn"
               :aria-expanded="selectedDensitySlotKey === h.key"
               @click="toggleDensitySlot(h.key)"
             >
               <div class="ana-course-info">
-                <div class="ana-course-code-row">
-                  <span class="ana-course-code density-slot-time">{{ h.time24 }}</span>
-                </div>
+                <span class="ana-course-code density-slot-time">{{ h.time24 }}</span>
                 <span class="ana-course-sub">
                   {{ h.classCount }} active {{ h.classCount === 1 ? 'class' : 'classes' }}
                 </span>
@@ -413,34 +422,48 @@ export default {
               </svg>
             </button>
 
-            <div v-if="selectedDensitySlotKey === h.key" class="ana-sec-panel">
-              <div v-if="adminDensityDay === 'ALL'" class="density-day-metrics">
-                <div v-for="b in getSlotDayMetrics(h)" :key="b.day" class="density-day-metric-col">
-                  <span class="density-day-metric-val">{{ b.students }}</span>
-                  <span class="density-day-metric-lbl">{{ b.day }}</span>
+            <div v-if="selectedDensitySlotKey === h.key" class="density-slot-body">
+              <!-- Day Distribution Segmented Progress Bar (All Week) -->
+              <div v-if="adminDensityDay === 'ALL'" class="density-prog-wrap">
+                <div class="density-prog-track" role="img" aria-label="Student distribution across weekdays">
+                  <div
+                    v-for="seg in getSlotDayMetrics(h)"
+                    :key="seg.day"
+                    v-show="seg.students > 0"
+                    class="density-prog-seg"
+                    :style="{ flexGrow: seg.students, flexShrink: 1, flexBasis: '0%', backgroundColor: seg.color }"
+                    :title="seg.day + ': ' + seg.students + ' students (' + seg.pct + '%)'"
+                  ></div>
+                </div>
+                <div class="density-prog-labels">
+                  <div v-for="seg in getSlotDayMetrics(h)" :key="'lbl-' + seg.day" class="density-prog-col">
+                    <span class="density-prog-day">
+                      <span class="density-prog-dot" :style="{ backgroundColor: seg.color }"></span>
+                      {{ seg.day }}
+                    </span>
+                    <span class="density-prog-val">{{ seg.students }}</span>
+                  </div>
                 </div>
               </div>
 
               <template v-if="h.classes && h.classes.length">
-                <div class="ana-sec-panel-head">
-                  <span class="ui-filter-group-label">Active Classes</span>
-                  <span class="ui-filter-group-label">Students</span>
+                <div class="density-cls-head">
+                  <span>Classes</span>
+                  <span>Students</span>
                 </div>
 
-                <div class="ana-sec-legend-list">
-                  <div v-for="cls in h.classes" :key="cls.subsec" class="ana-sec-legend-row">
-                    <span class="ana-sec-label">
-                      <strong>{{ cls.code }}</strong>
-                      <span v-if="cls.section" class="ana-sec-lec">Sec {{ cls.section }}</span>
+                <div class="density-cls-list">
+                  <div v-for="cls in h.classes" :key="cls.subsec" class="density-cls-row">
+                    <span class="density-cls-left">
+                      <strong class="density-cls-code">{{ cls.code }}</strong>
+                      <span v-if="cls.section" class="density-cls-sec">Sec {{ cls.section }}</span>
                     </span>
-                    <span class="ana-sec-count-wrap">
-                      <span class="ana-sec-count">{{ cls.students }}</span>
-                    </span>
+                    <span class="density-cls-count">{{ cls.students }}</span>
                   </div>
                 </div>
               </template>
 
-              <p v-else class="ui-empty-box" style="padding: calc(8 * var(--u)) 0;">
+              <p v-else class="ui-empty-box" style="padding: calc(10 * var(--u)) 0;">
                 No active classes during this time slot.
               </p>
             </div>

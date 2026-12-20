@@ -379,9 +379,40 @@ export default {
     },
 
     formatSlotTime(item) {
+      if (!item) return "";
       const start = `${item.startHour}:00`;
       const end = `${item.startHour + item.durationHours}:00`;
       return `${start} - ${end}`;
+    },
+
+    formatDayFull(dayKey) {
+      const map = {
+        mon: "Monday",
+        tue: "Tuesday",
+        wed: "Wednesday",
+        thu: "Thursday",
+        fri: "Friday",
+        sat: "Saturday",
+        sun: "Sunday"
+      };
+      return map[String(dayKey || "").toLowerCase()] || dayKey || "-";
+    },
+
+    formatModalTitle(item) {
+      if (!item) return "";
+      const name = this.displayCourseName(item);
+      if (item.code && name && name.toUpperCase() !== String(item.code).toUpperCase()) {
+        return `${item.code} - ${name}`;
+      }
+      return item.code || name || "";
+    },
+
+    formatVenueDisplay(item) {
+      if (!item) return "TBA";
+      if (item.venueName && item.venue && item.venueName !== item.venue) {
+        return `${item.venue} (${item.venueName})`;
+      }
+      return item.venueName || item.venue || "TBA";
     },
 
     downloadTimetablePdf() {
@@ -592,27 +623,54 @@ export default {
         <!-- Admin Course Block Detail Modal (US005 Alternative Flow 1) -->
         <class-detail-modal
           :visible="Boolean(selectedAdminEvent)"
-          :title="selectedAdminEvent ? selectedAdminEvent.code : ''"
+          :title="formatModalTitle(selectedAdminEvent)"
           :badge="selectedAdminEvent && selectedAdminEvent.isElective ? 'Elective' : ''"
           aria-label="Course Schedule Details"
           @close="selectedAdminEvent = null"
         >
           <template v-if="selectedAdminEvent">
-            <p class="ven-name">{{ displayCourseName(selectedAdminEvent) }}</p>
-            <p class="ven-location">Programme: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || adminYearFilter }}</p>
-            <p class="ven-location">Semester: {{ activeSemLongLabel }}</p>
-            <p class="ven-location">Time: {{ formatSlotTime(selectedAdminEvent) }}</p>
-            <p class="ven-location">Venue: {{ selectedAdminEvent.venue }}</p>
-            <p class="ven-location">Enrolled Students: {{ selectedAdminEvent.studentsCount != null ? selectedAdminEvent.studentsCount : '-' }}</p>
+            <div class="ui-modal-meta-list">
+              <div class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Day</span>
+                <span class="ui-modal-meta-value">{{ formatDayFull(selectedAdminEvent.day) }}</span>
+              </div>
+              <div class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Time</span>
+                <span class="ui-modal-meta-value">{{ formatSlotTime(selectedAdminEvent) }}</span>
+              </div>
+              <div class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Venue</span>
+                <span class="ui-modal-meta-value">{{ (selectedAdminEvent.venueNames && selectedAdminEvent.venueNames.length) ? selectedAdminEvent.venueNames.join(', ') : selectedAdminEvent.venue }}</span>
+              </div>
+              <div v-if="selectedAdminEvent.venueCodes && selectedAdminEvent.venueCodes.length" class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Venue Code</span>
+                <span class="ui-modal-meta-value">
+                  <span class="ui-modal-code-badge">{{ selectedAdminEvent.venueCodes.join(', ') }}</span>
+                </span>
+              </div>
+              <div class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Enrolled Students</span>
+                <span class="ui-modal-meta-value">{{ selectedAdminEvent.studentsCount != null ? selectedAdminEvent.studentsCount : '-' }}</span>
+              </div>
+              <div v-if="!(selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length)" class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Section</span>
+                <span class="ui-modal-meta-value">
+                  <span class="ui-modal-code-badge">{{ selectedAdminEvent.section }}</span>
+                </span>
+              </div>
+              <div v-if="!(selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length)" class="ui-modal-meta-row">
+                <span class="ui-modal-meta-label">Lecturer</span>
+                <span class="ui-modal-meta-value">{{ selectedAdminEvent.lecturer || 'TBA' }}</span>
+              </div>
+            </div>
 
             <div v-if="selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length" class="adm-sec-list">
               <p class="adm-sec-heading">Sections &amp; Lecturers</p>
               <div v-for="sec in selectedAdminEvent.sectionDetails" :key="sec.section" class="adm-sec-item">
                 <span class="adm-sec-main">Sec {{ sec.section }} • {{ sec.lecturer || 'TBA' }}</span>
-                <span class="adm-sec-meta">{{ sec.venue }} • {{ sec.studentsCount }} students</span>
+                <span class="adm-sec-meta">{{ sec.venue }}<template v-if="sec.venueCode"> ({{ sec.venueCode }})</template> • {{ sec.studentsCount }} students</span>
               </div>
             </div>
-            <p v-else class="ven-location">Sections: {{ selectedAdminEvent.section }} • Lecturer: {{ selectedAdminEvent.lecturer || 'TBA' }}</p>
           </template>
         </class-detail-modal>
       </div>
@@ -775,17 +833,45 @@ export default {
       <!-- US003 Alternative Flow 1: Centered Detailed Class Information Modal -->
       <class-detail-modal
         :visible="Boolean(selectedClassEvent)"
-        :title="selectedClassEvent ? selectedClassEvent.code : ''"
+        :title="formatModalTitle(selectedClassEvent)"
         aria-label="Class Details"
         @close="closeClassDetail"
       >
         <template v-if="selectedClassEvent">
-          <p class="ven-name">{{ displayCourseName(selectedClassEvent) }}</p>
-          <p class="ven-location">Course Code: {{ selectedClassEvent.code }}</p>
-          <p class="ven-location">Section: {{ selectedClassEvent.section }}</p>
-          <p class="ven-location">Lecturer: {{ selectedClassEvent.lecturer || 'Faculty Lecturer' }}</p>
-          <p class="ven-location">Time: {{ formatSlotTime(selectedClassEvent) }}</p>
-          <p class="ven-location">Venue: {{ selectedClassEvent.venue }}</p>
+          <div class="ui-modal-meta-list">
+            <div class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Section</span>
+              <span class="ui-modal-meta-value">
+                <span class="ui-modal-code-badge">{{ selectedClassEvent.section }}</span>
+              </span>
+            </div>
+            <div class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Day</span>
+              <span class="ui-modal-meta-value">{{ formatDayFull(selectedClassEvent.day) }}</span>
+            </div>
+            <div class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Time</span>
+              <span class="ui-modal-meta-value">{{ formatSlotTime(selectedClassEvent) }}</span>
+            </div>
+            <div class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Venue</span>
+              <span class="ui-modal-meta-value">{{ formatVenueDisplay(selectedClassEvent) }}</span>
+            </div>
+            <div class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Venue Code</span>
+              <span class="ui-modal-meta-value">
+                <span class="ui-modal-code-badge">{{ selectedClassEvent.venueCode || '-' }}</span>
+              </span>
+            </div>
+            <div v-if="selectedClassEvent.lecturer" class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Lecturer</span>
+              <span class="ui-modal-meta-value">{{ selectedClassEvent.lecturer }}</span>
+            </div>
+            <div v-if="selectedClassEvent.studentsCount !== null && selectedClassEvent.studentsCount !== undefined" class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">Enrolled Students</span>
+              <span class="ui-modal-meta-value">{{ selectedClassEvent.studentsCount }}</span>
+            </div>
+          </div>
         </template>
       </class-detail-modal>
     </section>

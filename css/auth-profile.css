@@ -8,12 +8,6 @@
   padding: 0 0 calc(20 * var(--u)) 0;
 }
 
-.prof-page {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
 .prof-hero-band {
   width: 100%;
   height: calc(70 * var(--u));

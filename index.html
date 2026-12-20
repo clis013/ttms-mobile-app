@@ -46,7 +46,7 @@
         <home-page v-else-if="route.name === 'home'" :current-role="currentRole" :clash-report="clashReport"
           :clash-loading="clashLoading" :clash-demo-mode="clashDemoMode" @navigate="navigate"></home-page>
 
-        <timetable-page v-else-if="route.name === 'timetable'" :current-role="currentRole"></timetable-page>
+        <timetable-page v-else-if="route.name === 'timetable'" ref="timetablePage" :current-role="currentRole"></timetable-page>
 
         <lecturer-list-page v-else-if="route.name === 'lecturers'" :current-role="currentRole"
           @navigate="navigate"></lecturer-list-page>
@@ -74,6 +74,12 @@
         <button v-for="r in demoRoles" :key="r" type="button" role="menuitemradio" class="role-fab-option"
           :class="{ active: currentRole === r }" :aria-checked="currentRole === r" @click="switchRole(r)">
           {{ r }}
+        </button>
+        <div class="role-fab-divider" role="separator"></div>
+        <button type="button" role="menuitemcheckbox" class="role-fab-option role-fab-demo-opt"
+          :class="{ active: clashDemoMode }" :aria-checked="clashDemoMode"
+          @click="toggleClashDemo(); roleMenuOpen = false">
+          {{ clashDemoMode ? 'Clash Demo: ON' : 'Clash Demo: OFF' }}
         </button>
       </div>
 
