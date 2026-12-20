@@ -142,76 +142,83 @@ export default {
   },
   template: `
     <section class="lec-page">
-      <!-- Search Bar -->
-      <div class="lec-search-wrap">
-        <input
-          v-model="searchQuery"
-          type="search"
-          class="lec-search-input"
-          placeholder="Search lecturer name or staff ID..."
-          aria-label="Search lecturer by name or staff ID"
-        />
-        <button
-          type="button"
-          class="lec-search-icon-btn"
-          :aria-label="searchQuery ? 'Clear search' : 'Search'"
-          @click="searchQuery ? (searchQuery = '') : null"
-        >
-          <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.8-3.8" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <!-- Filter Dropdown & Count -->
-      <div class="lec-filter-row">
-        <div class="lec-filter-wrap">
+      <!-- Search Bar + Filter Icon -->
+      <div class="ui-search-row">
+        <div class="ui-search-wrap">
+          <input
+            v-model="searchQuery"
+            type="search"
+            class="ui-search-input"
+            placeholder="Search lecturer name or staff ID..."
+            aria-label="Search lecturer by name or staff ID"
+          />
           <button
             type="button"
-            class="lec-filter-pill"
-            aria-haspopup="listbox"
-            :aria-expanded="filterMenuOpen"
-            @click="filterMenuOpen = !filterMenuOpen"
+            class="ui-search-icon-btn"
+            :aria-label="searchQuery ? 'Clear search' : 'Search'"
+            @click="searchQuery ? (searchQuery = '') : null"
           >
-            <span>{{ selectedFilterLabel }}</span>
-            <svg :class="{ open: filterMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-              <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.8-3.8" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
             </svg>
           </button>
-
-          <div v-if="filterMenuOpen" class="lec-filter-menu" role="listbox" aria-label="Filter lecturers">
-            <button
-              v-for="opt in filterOptions"
-              :key="opt.value"
-              type="button"
-              role="option"
-              class="tt-view-option"
-              :class="{ active: selectedFilter === opt.value }"
-              :aria-selected="selectedFilter === opt.value"
-              @click="selectFilter(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
         </div>
 
+        <div class="ui-filter-wrap">
+          <button
+            type="button"
+            class="ui-filter-icon-btn"
+            :class="{ active: filterMenuOpen || selectedFilter !== 'ALL' }"
+            :aria-expanded="filterMenuOpen"
+            aria-label="Filter lecturers"
+            @click="filterMenuOpen = !filterMenuOpen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+            </svg>
+            <span v-if="selectedFilter !== 'ALL'" class="ui-filter-badge-txt">{{ selectedFilterLabel }}</span>
+            <span v-if="selectedFilter !== 'ALL'" class="ui-filter-dot" aria-hidden="true"></span>
+          </button>
+
+          <div v-if="filterMenuOpen" class="ui-filter-popover" role="dialog" aria-label="Filter lecturers">
+            <div class="ui-filter-group">
+              <span class="ui-filter-group-label">Filter Lecturers</span>
+              <div class="ui-filter-pills">
+                <button
+                  v-for="opt in filterOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="ui-filter-pill"
+                  :class="{ active: selectedFilter === opt.value }"
+                  @click="selectFilter(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result Count -->
+      <div class="ui-filter-row" style="justify-content: flex-end;">
         <span class="lec-count">
           {{ loading ? 'Loading...' : (filteredLecturers.length + ' ' + (filteredLecturers.length === 1 ? 'lecturer' : 'lecturers')) }}
         </span>
       </div>
 
       <!-- Loading State -->
-      <div v-if="loading" class="lec-empty">
-        <p>Loading lecturers from TTMS...</p>
+      <div v-if="loading" class="ui-empty-box">
+        Loading lecturers from TTMS...
       </div>
 
       <!-- Exception Error State -->
-      <div v-else-if="errorMessage && !lecturers.length" class="lec-empty">
-        <p>{{ errorMessage }}</p>
+      <div v-else-if="errorMessage && !lecturers.length" class="ui-error-box">
+        <p class="ui-error-text">{{ errorMessage }}</p>
       </div>
 
       <!-- Lecturer Cards -->
@@ -259,9 +266,9 @@ export default {
       </div>
 
       <!-- Empty Search State (US006 Alternative Flow 1) -->
-      <div v-else class="lec-empty">
-        <p>No lecturer found.</p>
-        <button type="button" class="lec-reset-btn" @click="resetFilters">
+      <div v-else class="ui-empty-box">
+        <p style="margin: 0 0 calc(8 * var(--u));">No lecturer found.</p>
+        <button type="button" class="ui-retry-btn" @click="resetFilters">
           Show All Lecturers
         </button>
       </div>

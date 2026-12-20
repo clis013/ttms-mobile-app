@@ -675,7 +675,7 @@ export default {
       <section v-if="currentRole === 'Admin'" class="home-admin-alerts" aria-labelledby="home-alerts-heading">
         <h2 id="home-alerts-heading" class="home-upcoming-heading">Attention &amp; Alerts</h2>
 
-        <div v-if="clashLoading && !displayedAdminAlerts.length" class="empty-state-box home-empty-box">
+        <div v-if="clashLoading && !displayedAdminAlerts.length" class="ui-empty-box home-empty-box">
           Checking faculty-wide timetables and venues for clashes...
         </div>
 
@@ -703,7 +703,7 @@ export default {
           </article>
         </div>
 
-        <div v-else class="empty-state-box home-empty-box">
+        <div v-else class="ui-empty-box home-empty-box">
           No faculty-wide timetable or venue clashes were detected.
         </div>
       </section>
@@ -746,7 +746,7 @@ export default {
           </div>
         </div>
 
-        <div v-else class="empty-state-box home-empty-box">
+        <div v-else class="ui-empty-box home-empty-box">
           {{ loadingTimetable ? 'Loading schedule...' : 'No class scheduled for the selected period.' }}
         </div>
       </section>

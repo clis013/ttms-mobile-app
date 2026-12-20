@@ -153,26 +153,6 @@ const api = {
   },
 
   /**
-   * Standard AJAX POST helper (Topic 7 / Topic 8 pattern) for local PHP/DB endpoints
-   * (e.g., Announcements, Exam Timetable, Faculty Events).
-   */
-  postJson(endpoint = "", params = {}, overrideBaseUrl = null) {
-    const root = overrideBaseUrl !== null ? overrideBaseUrl : this.localDbUrl;
-    const url = `${root}${endpoint}`;
-    console.log("[TTMS API] POST:", url, params);
-    return fetch(url, {
-      method: "POST",
-      body: JSON.stringify(params)
-    })
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`POST request failed (${res.status})`);
-        }
-        return res.json();
-      });
-  },
-
-  /**
    * Step 2 Auth Elevation:
    * Calls `auth-admin.php?session_id={normalSessionId}` and returns the elevated
    * `adminSessionId` string (handles JSON array, JSON object, or plain-text responses).
@@ -963,21 +943,6 @@ const api = {
   },
 
   /**
-   * Subjects in a curriculum -> ?entity=kurikulum_subjek&id_kurikulum={id}
-   * Optional electives -> ?entity=kurikulum_subjek_elektif&id_kurikulum_subjek={id}
-   * Returned TTMS fields: id_kurikulum_subjek, kod_subjek, nama_subjek, kredit, tahun_ambil, semester_ambil, mod_elektif
-   * Expected UI shape: { compulsory: [{ code, name, enrolled }], elective: [{ code, name, enrolled }] }
-   */
-  async getCoursesByCurriculum(curriculumCode, year, options = {}) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE):
-    // 1. Resolve `id_kurikulum` from `getCurriculums()` matching `curriculumCode`
-    // 2. Fetch `?entity=kurikulum_subjek&id_kurikulum=${idKurikulum}`
-    // 3. Filter by `tahun_ambil` matching `year` (e.g. 1..4) and split by `mod_elektif` into { compulsory, elective }
-    return null;
-  },
-
-  /**
    * All lecturers -> ?entity=pensyarah&session_id={adminSessionId}&sesi={sesi}&semester={sem}
    * (Protected: requires elevated adminSessionId from auth.js Step 2)
    * Returned TTMS fields: no_pekerja, nama, bil_subjek, bil_seksyen, bil_pelajar
@@ -1107,30 +1072,6 @@ const api = {
   // =========================================================================
 
   /**
-   * Sections for a course -> ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
-   * Returned TTMS fields: kod_subjek, nama_subjek, bil_seksyen, bil_pelajar, seksyen_list [{ seksyen, bil_pelajar, pensyarah }]
-   * Chain with `?entity=jadual_subjek` per section if you want venue/time on each section card.
-   * Expected UI shape: [{ sectionNo, studentCount, venue, time, isOwnSection }]
-   */
-  async getCourseSections(courseCode) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Fetch subjek_seksyen for active semester, find `courseCode`, and map `seksyen_list`.
-    // Compare against student's `pelajar_subjek` to set `isOwnSection: true` only for student's own section.
-    return null;
-  },
-
-  /**
-   * Student namelist for a section (Protected) ->
-   *   ?entity=subjek_pelajar&session_id={adminSessionId}&sesi={sesi}&semester={sem}&kod_subjek={kod_subjek}&seksyen={seksyen}
-   * Expected UI shape: { info: "...", namelist: [...] }
-   */
-  async getSectionDetail(courseCode, sectionNo) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Call `subjek_pelajar` with `adminSessionId` and return { info, namelist }.
-    return null;
-  },
-
-  /**
    * Lecturer's taught subjects & sections for the active semester ->
    *   ?entity=pensyarah_subjek&no_pekerja={lecturerId}
    * Returns: [{ id, code, name, section, faculty, studentsCount, color }]
@@ -1170,19 +1111,6 @@ const api = {
         color: palette[idx % palette.length]
       }));
     });
-  },
-
-  /**
-   * Lecturer's weekly schedule (Chained):
-   *   1. ?entity=pensyarah_subjek&no_pekerja={no_pekerja}
-   *   2. Filter by active sesi & semester, then for each subject+section call:
-   *      ?entity=jadual_subjek&sesi={sesi}&semester={sem}&kod_subjek={kod_subjek}&seksyen={seksyen}
-   * Expected UI shape: { schedule: [{ id, day, startHour, durationHours, code, title, section, venue, color }] }
-   */
-  async getLecturerSchedule(lecturerId) {
-    if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Chain `pensyarah_subjek` + `jadual_subjek` and map (hari, masa) slots into { schedule }.
-    return null;
   },
 
   // =========================================================================
@@ -1288,15 +1216,6 @@ const api = {
       this.emitDataUpdated("timetable");
       return result;
     });
-  },
-
-  /**
-   * Exam Timetable -> LOCAL DATABASE ONLY (TTMS JSON does NOT have an exam_timetable endpoint!)
-   */
-  async getExamTimetable(role, userId) {
-    if (!this.localDbUrl) return null;
-    // TODO (TEAMMATE): Fetch exam timetable from your local DB (MySQL / Firebase / Supabase).
-    return null;
   },
 
   /**
@@ -1469,24 +1388,6 @@ const api = {
   async getAdminAlerts() {
     if (!this.baseUrl && !this.localDbUrl) return null;
     // TODO (TEAMMATE): Run clash detection on TTMS schedule data + merge local DB notifications.
-    return null;
-  },
-
-  /**
-   * Announcements -> LOCAL DATABASE ONLY (TTMS JSON does NOT have an announcements endpoint!)
-   */
-  async getAnnouncements() {
-    if (!this.localDbUrl) return null;
-    // TODO (TEAMMATE): Fetch current & past announcements from your local DB.
-    return null;
-  },
-
-  /**
-   * Faculty Events -> LOCAL DATABASE ONLY (TTMS JSON does NOT have a faculty_events endpoint!)
-   */
-  async getEvents() {
-    if (!this.localDbUrl) return null;
-    // TODO (TEAMMATE): Fetch faculty/campus events from your local DB.
     return null;
   },
 
@@ -2600,324 +2501,6 @@ const api = {
       densityByHour,
       densityByDay,
       byDay
-    };
-  },
-
-  // =========================================================================
-  // 4. COMPLETE WORKING EXAMPLE FOR TEAMMATES (Called by MoreDemoPage.js)
-  // =========================================================================
-
-  /**
-   * REFERENCE IMPLEMENTATION — Fetch ONE lecturer's info + weekly timetable
-   * using real UTM TTMS AJAX/JSON calls (Supports searching by Lecturer Name OR Staff ID).
-   *
-   * HOW THE FLOW WORKS:
-   *   Step 1 -> ?entity=sesisemester
-   *             Gets active { sesi, semester } (index 0).
-   *   Step 2 -> Resolve `no_pekerja` from search input (Name or Staff ID):
-   *             - Blank input : ?entity=stat_lecturers_dayhours (auto-pick active lecturer)
-   *             - Numeric ID  : use directly as `no_pekerja`
-   *             - Name search :
-   *                 (a) If logged in with `adminSessionId` -> search `?entity=pensyarah` (cached)
-   *                 (b) Otherwise (public) -> search `?entity=subjek_seksyen` (cached)
-   *                     by `pensyarah` name, then fetch `no_pekerja` via `?entity=subjek_pensyarah`
-   *   Step 3 -> ?entity=pensyarah_subjek&no_pekerja={no_pekerja}
-   *             Gets all subjects assigned to that lecturer and filters to active semester.
-   *   Step 4 -> ?entity=jadual_subjek&sesi=...&semester=...&kod_subjek=...&seksyen=...
-   *             Loops active subjects in parallel (`Promise.all`) to build the weekly timetable.
-   *
-   * WHAT TEAMMATES CAN COPY/REUSE FROM THIS METHOD:
-   *   - `this.cachedFetch(...)` around `pensyarah` / `subjek_seksyen` so name search only fetches once
-   *   - Public name-to-ID resolution (`subjek_seksyen` -> `subjek_pensyarah`)
-   *   - Chaining subjects -> `Promise.all(...jadual_subjek)` + `mergeConsecutiveSlots(...)`
-   */
-  async fetchLiveLecturerExample(queryInput = "") {
-    const rootUrl = this.baseUrl || this.liveDemoUrl;
-    const session = auth.getSession();
-    const palette = ["#D7E8FF", "#DFF5D8", "#FFE6C9", "#F6D7FF", "#FFF3C4"];
-
-    // STEP 1: Reuse cached active session & semester (fetched ONLY ONCE across whole app)
-    const activeSem = await this.getActiveSessionSemester({ allowLiveDemo: true });
-    const sesi = activeSem.sesi;
-    const semester = activeSem.semester;
-    console.log("[MoreDemo] Step 1 active semester (reused from cache when available):", { sesi, semester });
-
-    // STEP 2: Resolve lecturer subjects + profile from Name search, Staff ID, or Auto-pick
-    const rawInput = String(queryInput || "").trim();
-    const qLower = rawInput.toLowerCase();
-    let noPekerja = "";
-    let resolvedName = "";
-    let matchedLecturers = [];
-    let statRow = null;
-    let publicSubjectsFromSeksyen = null;
-    console.log("[MoreDemo] Step 2 search input:", rawInput || "(blank -> auto-pick)");
-
-    if (!rawInput) {
-      // Case A: Blank input -> auto-pick an active lecturer from cached public stats endpoint
-      const stats = await this.cachedFetch(
-        `demo_stats_lecturers_${sesi}_${semester}`,
-        () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi, semester }, rootUrl)
-      );
-      if (Array.isArray(stats) && stats.length) {
-        statRow = stats.find((row) => (Number(row.sun) + Number(row.mon) + Number(row.tue) + Number(row.wed) + Number(row.thu)) > 0) || stats[0];
-        noPekerja = String(statRow.no_pekerja || statRow.id || "").trim();
-        console.log("[MoreDemo] Step 2A auto-picked stat row:", statRow);
-      }
-    } else if (/^\d+$/.test(rawInput)) {
-      // Case B: Numeric Staff ID typed directly (e.g. "10234")
-      noPekerja = rawInput;
-      console.log("[MoreDemo] Step 2B numeric Staff ID:", noPekerja);
-    } else {
-      // Case C: Name (or alphanumeric ID) searched
-      // C1. Protected `pensyarah` lookup if elevated adminSessionId exists
-      if (session && session.adminSessionId) {
-        console.log("[MoreDemo] Step 2C1 adminSessionId detected -> querying protected ?entity=pensyarah");
-        try {
-          const allLecs = await this.cachedFetch(
-            `demo_pensyarah_${sesi}_${semester}`,
-            () => this.getJson(
-              "",
-              { entity: "pensyarah", session_id: session.adminSessionId, sesi, semester },
-              rootUrl
-            )
-          );
-          if (Array.isArray(allLecs)) {
-            const hits = allLecs.filter((l) =>
-              String(l.nama || "").toLowerCase().includes(qLower) ||
-              String(l.no_pekerja || "").toLowerCase() === qLower
-            );
-            matchedLecturers = hits.slice(0, 8).map((l) => ({
-              noPekerja: String(l.no_pekerja).trim(),
-              name: l.nama
-            }));
-            console.log("[MoreDemo] Step 2C1 pensyarah matches:", matchedLecturers);
-            if (matchedLecturers.length) {
-              noPekerja = matchedLecturers[0].noPekerja;
-              resolvedName = matchedLecturers[0].name;
-            }
-          }
-        } catch (e) {
-          console.warn("[MoreDemo] Step 2C1 pensyarah lookup failed, falling back to public subjek_seksyen:", e);
-        }
-      }
-
-      // C2. Public lookup via cached `?entity=subjek_seksyen`:
-      //     TTMS `subjek_seksyen` already gives every lecturer's name (`sec.pensyarah`)
-      //     AND all their assigned subjects/sections (`kod_subjek`, `nama_subjek`, `seksyen`, `bil_pelajar`),
-      //     so we don't even need `no_pekerja` when searching publicly by name!
-      if (!noPekerja) {
-        const secCourses = await this.cachedFetch(
-          `demo_subjek_seksyen_${sesi}_${semester}`,
-          () => this.getJson("", { entity: "subjek_seksyen", sesi, semester }, rootUrl)
-        );
-        console.log("[MoreDemo] Step 2C2 subjek_seksyen total courses:", Array.isArray(secCourses) ? secCourses.length : secCourses);
-
-        const byLecturerName = {};
-        if (Array.isArray(secCourses)) {
-          for (const course of secCourses) {
-            const secList = Array.isArray(course.seksyen_list) ? course.seksyen_list : [];
-            for (const sec of secList) {
-              const lecText = typeof sec.pensyarah === "string"
-                ? sec.pensyarah.trim()
-                : String((sec.pensyarah && (sec.pensyarah.nama || sec.pensyarah.pensyarah)) || "").trim();
-              if (!lecText || !lecText.toLowerCase().includes(qLower)) continue;
-
-              if (!byLecturerName[lecText]) {
-                byLecturerName[lecText] = [];
-                console.log("[MoreDemo] Step 2C2 sample matched course/section:", {
-                  kod_subjek: course.kod_subjek,
-                  nama_subjek: course.nama_subjek,
-                  sec
-                });
-              }
-              byLecturerName[lecText].push({
-                kod_subjek: course.kod_subjek,
-                nama_subjek: course.nama_subjek,
-                seksyen: sec.seksyen,
-                sesi,
-                semester,
-                bil_pelajar: sec.bil_pelajar || 0
-              });
-            }
-          }
-        }
-
-        const matchedNames = Object.keys(byLecturerName);
-        matchedLecturers = matchedNames.slice(0, 8).map((name) => ({
-          noPekerja: "",
-          name
-        }));
-        console.log("[MoreDemo] Step 2C2 public matched lecturers:", matchedLecturers);
-
-        if (matchedNames.length) {
-          resolvedName = matchedNames[0];
-          publicSubjectsFromSeksyen = byLecturerName[resolvedName];
-          console.log("[MoreDemo] Step 2C2 selected lecturer subjects from subjek_seksyen:", {
-            resolvedName,
-            subjects: publicSubjectsFromSeksyen
-          });
-        }
-      }
-    }
-
-    if (!noPekerja && !publicSubjectsFromSeksyen) {
-      throw new Error(`No lecturer found matching "${rawInput || "active semester"}".`);
-    }
-
-    // STEP 3A: Get assigned subjects (either from `pensyarah_subjek` by ID or directly from `subjek_seksyen` by name)
-    let targetSubjects = [];
-    if (publicSubjectsFromSeksyen) {
-      targetSubjects = publicSubjectsFromSeksyen;
-    } else {
-      const allAssigned = await this.cachedFetch(
-        `demo_pensyarah_subjek_${noPekerja}`,
-        () => this.getJson("", { entity: "pensyarah_subjek", no_pekerja: noPekerja }, rootUrl)
-      );
-      const subjectRows = Array.isArray(allAssigned) ? allAssigned : [];
-      const activeSubjects = subjectRows.filter(
-        (item) => String(item.sesi || "").trim() === sesi && String(item.semester || "").trim() === semester
-      );
-      targetSubjects = activeSubjects;
-      if (!targetSubjects.length && subjectRows.length) {
-        const latestRow = subjectRows.slice().sort((a, b) => {
-          const keyA = a ? `${String(a.sesi || "").trim()}-${String(a.semester || "").trim()}` : "";
-          const keyB = b ? `${String(b.sesi || "").trim()}-${String(b.semester || "").trim()}` : "";
-          return keyB.localeCompare(keyA);
-        })[0];
-        targetSubjects = subjectRows.filter(
-          (item) =>
-            String(item.sesi || "").trim() === String(latestRow.sesi || "").trim() &&
-            String(item.semester || "").trim() === String(latestRow.semester || "").trim()
-        );
-      }
-      console.log("[MoreDemo] Step 3A pensyarah_subjek:", {
-        noPekerja,
-        totalRows: subjectRows.length,
-        activeMatches: activeSubjects.length,
-        targetSubjects
-      });
-    }
-
-    // STEP 3B: Fetch lecturer's name & profile summary (if not already resolved)
-    let lecturerName = resolvedName || `Staff #${noPekerja}`;
-    let department = statRow && statRow.kod_jabatan ? statRow.kod_jabatan : "Faculty of Computing";
-
-    // Optional protected lookup if user already logged in with elevated adminSessionId
-    if (noPekerja && !resolvedName && session && session.adminSessionId) {
-      try {
-        const lecList = await this.getJson(
-          "",
-          { entity: "pensyarah", session_id: session.adminSessionId, sesi, semester },
-          rootUrl
-        );
-        const found = Array.isArray(lecList)
-          ? lecList.find((l) => String(l.no_pekerja) === String(noPekerja))
-          : null;
-        if (found && found.nama) lecturerName = found.nama;
-      } catch (e) {
-        // Ignore if session_id is demo-only; fall through to public lookup below
-      }
-    }
-
-    // Public fallback lookup via ?entity=subjek_pensyarah if name wasn't obtained above
-    if (lecturerName.startsWith("Staff #") && targetSubjects.length) {
-      try {
-        const firstSub = targetSubjects[0];
-        const subLecRows = await this.getJson(
-          "",
-          {
-            entity: "subjek_pensyarah",
-            kod_subjek: firstSub.kod_subjek,
-            sesi: firstSub.sesi || sesi,
-            semester: firstSub.semester || semester,
-            seksyen: firstSub.seksyen
-          },
-          rootUrl
-        );
-        const match = Array.isArray(subLecRows)
-          ? subLecRows.find((r) => String(r.no_pekerja) === String(noPekerja)) || subLecRows[0]
-          : subLecRows;
-        if (match && (match.nama || match.nama_pensyarah)) {
-          lecturerName = match.nama || match.nama_pensyarah;
-        }
-      } catch (e) {
-        // Keep Staff #ID fallback if subjek_pensyarah didn't return a name
-      }
-    }
-
-    // STEP 4: Chain ?entity=jadual_subjek for every assigned subject+section in parallel (cached per subject+section)
-    const rawSlots = [];
-    const slotRequests = targetSubjects.map(async (sub, idx) => {
-      if (!sub) return;
-      const subSesi = String(sub.sesi || sesi).trim();
-      const subSem = String(sub.semester || semester).trim();
-      const subCode = String(sub.kod_subjek || sub.code || "").trim();
-      const subSec = String(sub.seksyen || "").trim();
-      if (!subCode) return;
-      const slots = await this.cachedFetch(
-        `demo_jadual_subjek_${subSesi}_${subSem}_${subCode}_${subSec}`,
-        () => this.getJson(
-          "",
-          {
-            entity: "jadual_subjek",
-            sesi: subSesi,
-            semester: subSem,
-            kod_subjek: subCode,
-            seksyen: subSec
-          },
-          rootUrl
-        )
-      );
-      console.log("[MoreDemo] Step 4 jadual_subjek slots for", subCode, subSec, "->", slots);
-      if (!Array.isArray(slots)) return;
-
-      const color = palette[idx % palette.length];
-      slots.forEach((slot, slotIdx) => {
-        if (!slot) return;
-        const roomName = slot.ruang
-          ? (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang || "TBA")
-          : "TBA";
-        const slotCode = String(subCode || slot.kod_subjek || "").trim() || "SUB";
-        rawSlots.push({
-          id: `${slotCode}-${subSec}-${slot.hari}-${slot.masa}-${slotIdx}`,
-          day: this.mapTtmsDayToKey(slot.hari),
-          startHour: this.mapTtmsSlotToHour(slot.masa),
-          durationHours: 1,
-          code: slotCode,
-          title: `${slotCode} ${sub.nama_subjek || slot.nama_subjek || ""}`.trim(),
-          section: `Sec ${subSec}`,
-          venue: roomName,
-          color
-        });
-      });
-    });
-
-    await Promise.all(slotRequests);
-
-    const schedule = this.mergeConsecutiveSlots(rawSlots);
-    console.log("[MoreDemo] Final merged schedule:", schedule);
-    const totalStudents = targetSubjects.reduce((sum, s) => sum + (Number(s.bil_pelajar) || 0), 0);
-
-    return {
-      source: "live",
-      usedAdminSession: Boolean(session && session.adminSessionId),
-      sesi,
-      semester,
-      lecturer: {
-        noPekerja: noPekerja || "Lecturer",
-        name: lecturerName,
-        department,
-        subjectCount: targetSubjects.length,
-        totalStudents,
-        subjects: targetSubjects.map((s) => ({
-          code: s.kod_subjek,
-          name: s.nama_subjek,
-          section: s.seksyen,
-          students: s.bil_pelajar || 0
-        }))
-      },
-      matches: matchedLecturers,
-      schedule
     };
   }
 };

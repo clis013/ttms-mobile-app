@@ -1,0 +1,320 @@
+/* analysis.css — Analysis Page Tabs, Card Shell, Charts & Clash Base */
+
+/* ==================== */
+/* Analysis Page UI     */
+/* ==================== */
+
+.page-analysis {
+  padding: 0 0 calc(18 * var(--u)) 0;
+}
+
+.ana-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ana-card {
+  position: relative;
+  z-index: 4;
+  width: auto;
+  margin: calc(14 * var(--u)) calc(16 * var(--u)) 0;
+  border-radius: calc(18 * var(--u));
+  background-color: var(--surface);
+  box-shadow: var(--shadow-sm);
+  border: none;
+  padding: calc(16 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+}
+
+.ana-metrics {
+  display: grid;
+  gap: calc(8 * var(--u));
+}
+
+.ana-metrics-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ana-metrics-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ana-metric-box {
+  padding: calc(10 * var(--u)) calc(8 * var(--u));
+  border-radius: calc(14 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: calc(3 * var(--u));
+}
+
+.ana-metric-val {
+  font-size: calc(16 * var(--u));
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.ana-metric-label {
+  font-size: calc(10.5 * var(--u));
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.ana-chart-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+
+.ana-section-title {
+  margin: 0;
+  font-size: calc(14 * var(--u));
+}
+
+.ana-chart-wrap {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: calc(215 * var(--u));
+  border-radius: calc(14 * var(--u));
+}
+
+.ana-chart-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.ana-bars {
+  position: absolute;
+  inset: calc(8 * var(--u));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: calc(6 * var(--u));
+  padding-top: calc(10 * var(--u));
+}
+
+.ana-bar-col {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(4 * var(--u));
+  min-width: 0;
+}
+
+.ana-bar-val {
+  font-size: calc(9.5 * var(--u));
+  font-weight: 700;
+  color: var(--maroon);
+}
+
+.ana-bar-track {
+  width: 100%;
+  max-width: calc(28 * var(--u));
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+  border-radius: calc(6 * var(--u));
+  overflow: hidden;
+}
+
+.ana-bar-fill {
+  width: 100%;
+  border-radius: calc(6 * var(--u));
+  min-height: calc(4 * var(--u));
+}
+
+.ana-bar-fill.is-zero {
+  min-height: 0;
+  background-color: transparent;
+}
+
+.ana-bar-label {
+  font-size: calc(9.5 * var(--u));
+  font-weight: 600;
+  color: var(--maroon);
+  white-space: nowrap;
+}
+
+.ana-rows {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+
+.ana-row {
+  padding: calc(9 * var(--u)) calc(12 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+}
+
+.ana-row-stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--u));
+  min-width: 0;
+}
+
+.ana-dot {
+  width: calc(9 * var(--u));
+  height: calc(9 * var(--u));
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ana-row-title {
+  font-size: calc(12 * var(--u));
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ana-clash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+}
+
+.ana-clash-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--u));
+}
+
+.tag-past {
+  background-color: #E5E7EB;
+  color: #4B5563;
+}
+
+.ana-clash-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(14 * var(--u));
+  background-color: #FFFDF9;
+  overflow: hidden;
+}
+
+.ana-clash-clickable {
+  cursor: pointer;
+}
+
+.ana-clash-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.ana-clash-chevron {
+  flex: 0 0 auto;
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
+  align-self: center;
+  margin-right: calc(12 * var(--u));
+  color: var(--maroon-dark);
+  transition: transform 0.18s ease;
+}
+
+.ana-clash-chevron.open {
+  transform: rotate(180deg);
+}
+
+.ana-clash-detail {
+  padding: calc(12 * var(--u)) calc(14 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--u));
+}
+
+.ana-clash-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--u));
+}
+
+.ana-clash-detail-label {
+  margin: 0;
+  font-size: calc(11.5 * var(--u));
+  font-weight: 700;
+  color: var(--maroon-dark);
+}
+
+.ana-clash-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6 * var(--u));
+}
+
+.ana-sec-chip {
+  padding: calc(3 * var(--u)) calc(8 * var(--u));
+  border-radius: calc(6 * var(--u));
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+}
+
+.chip-clash {
+  background-color: #FFE0E2;
+  color: #B91C1C;
+}
+
+.chip-changed {
+  background-color: #DCFCE7;
+  color: #15803D;
+}
+
+.ana-clash-badge {
+  flex: 0 0 calc(72 * var(--u));
+  padding: calc(8 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: calc(10 * var(--u));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.ana-clash-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: calc(10 * var(--u)) calc(12 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--u));
+}
+
+.ana-clash-title {
+  margin: 0;
+  font-size: calc(12.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ana-clash-meta {
+  margin: 0;
+  font-size: calc(11 * var(--u));
+  font-weight: 600;
+  color: var(--meta-text);
+}
+
+.ana-clash-solution {
+  margin: calc(2 * var(--u)) 0 0 0;
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+  color: #1B6E3A;
+}
+
+.ana-panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+}

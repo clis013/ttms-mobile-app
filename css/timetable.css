@@ -1,0 +1,459 @@
+/* timetable.css — Weekly/Daily Timetable & Admin Curriculum Timetable (Base) */
+
+/* ==================== */
+/* Timetable Page UI    */
+/* ==================== */
+
+/* Folder-style Tabs (y=87.31..125.26, overlapped by card at y=125.26) */
+
+/* Daily / Weekly Dropdown Pill (w=80.76, h=23.50, rx=11, #89191C) */
+
+.tt-view-pill {
+  min-width: calc(80.76 * var(--u));
+  height: calc(23.5 * var(--u));
+  padding: 0 calc(10 * var(--u)) 0 calc(13 * var(--u));
+  border: none;
+  border-radius: calc(11 * var(--u));
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6 * var(--u));
+  cursor: pointer;
+}
+
+.tt-view-pill svg {
+  width: calc(11 * var(--u));
+  height: calc(7 * var(--u));
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.tt-view-pill svg.open {
+  transform: rotate(180deg);
+}
+
+.tt-view-menu {
+  position: absolute;
+  top: calc(28 * var(--u));
+  right: 0;
+  min-width: calc(96 * var(--u));
+  border-radius: calc(12 * var(--u));
+  padding: calc(4 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--u));
+}
+
+.tt-view-option {
+  border: none;
+  background: transparent;
+  color: var(--maroon);
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+  text-align: left;
+  padding: calc(6 * var(--u)) calc(10 * var(--u));
+  border-radius: calc(8 * var(--u));
+  cursor: pointer;
+}
+
+/* Main Timetable Card (w=356.18, rx=22, #FFFBEF) */
+.tt-card {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-height: calc(656 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background-color: var(--card-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tt-card-header {
+  position: relative;
+  z-index: 3;
+  min-height: calc(62.5 * var(--u));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.tt-day-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  flex-shrink: 0;
+}
+
+.tt-day-nav-btn {
+  width: calc(26 * var(--u));
+  height: calc(26 * var(--u));
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tt-day-nav-btn svg {
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
+}
+
+/* Weekly Header (aligns with 51.68u time column + 5 day columns) */
+
+.tt-weekly-days-row {
+  display: grid;
+  grid-template-columns: calc(51.68 * var(--u)) repeat(5, minmax(0, 1fr));
+  align-items: center;
+  min-height: calc(62.5 * var(--u));
+  padding: calc(6 * var(--u)) 0;
+}
+
+.tt-week-day-btn {
+  border: none;
+  background: transparent;
+  padding: calc(4 * var(--u)) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(3 * var(--u));
+  cursor: pointer;
+  font-size: calc(13 * var(--u));
+  font-weight: 700;
+}
+
+.tt-week-day-num {
+  width: calc(27 * var(--u));
+  height: calc(27 * var(--u));
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(14 * var(--u));
+  font-weight: 700;
+}
+
+/* Calendar Grid Body (12 hours x 49.5u = 594u) */
+.tt-grid-body {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: calc(594 * var(--u));
+}
+
+.tt-time-col {
+  flex: 0 0 calc(51.68 * var(--u));
+  position: relative;
+  z-index: 2;
+}
+
+.tt-time-slot {
+  height: calc(49.5 * var(--u));
+  padding-top: calc(8 * var(--u));
+  text-align: center;
+  font-size: calc(11.5 * var(--u));
+}
+
+.tt-events-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  position: relative;
+  background-color: #FFFFFF;
+}
+
+.tt-hour-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tt-hour-line {
+  height: calc(49.5 * var(--u));
+  border-top: 1px solid rgba(0, 21, 64, 0.07);
+}
+
+.tt-hour-line:first-child {
+  border-top: none;
+}
+
+/* Daily View Event Blocks (left=6.75u, right=20.08u, rx=10u) */
+
+/* Weekly View Columns */
+.tt-weekly-cols {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.tt-weekly-col {
+  position: relative;
+  height: 100%;
+  border-left: 1px solid rgba(0, 21, 64, 0.07);
+}
+
+.tt-weekly-col:first-child {
+  border-left: none;
+}
+
+.tt-week-event {
+  position: absolute;
+  left: calc(2.5 * var(--u));
+  right: calc(2.5 * var(--u));
+  border-radius: calc(7 * var(--u));
+  padding: calc(4 * var(--u)) calc(4 * var(--u));
+  color: #001540;
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--u));
+  text-align: left;
+  border: none;
+}
+
+.tt-week-event-code {
+  font-size: calc(9.2 * var(--u));
+  font-weight: 700;
+  line-height: 1.1;
+  word-break: break-word;
+}
+
+.tt-week-event-meta {
+  font-size: calc(8.2 * var(--u));
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+/* Daily Empty State */
+.tt-empty-day {
+  position: absolute;
+  top: 42%;
+  left: calc(16 * var(--u));
+  right: calc(16 * var(--u));
+  transform: translateY(-50%);
+  text-align: center;
+  color: var(--meta-text);
+  font-size: calc(12.5 * var(--u));
+}
+
+/* Exam Tab Placeholder */
+
+/* ==================== */
+/* Curriculum & Section */
+/* ==================== */
+
+.page-curriculum,
+.page-curriculum-sections {
+  padding: calc(21 * var(--u)) calc(27.7 * var(--u)) calc(18 * var(--u)) calc(23.8 * var(--u));
+}
+
+.curr-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(9.7 * var(--u));
+}
+
+/* Course Card (h=61.94, rx=17.5, gradient white->cream, border #AF0307 or #DAAB6E) */
+.curr-card {
+  width: 100%;
+  min-height: calc(61.94 * var(--u));
+  padding: calc(12 * var(--u)) calc(26 * var(--u)) calc(12 * var(--u)) calc(23 * var(--u));
+  border-radius: calc(17.5 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(12 * var(--u));
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.curr-card:hover {
+  transform: translateY(calc(-1 * var(--u)));
+}
+
+.curr-card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--u));
+}
+
+.curr-card-code {
+  font-size: calc(13.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.curr-card-name {
+  font-size: calc(13.5 * var(--u));
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.curr-chevron {
+  width: calc(8 * var(--u));
+  height: calc(14 * var(--u));
+  flex-shrink: 0;
+  color: #007FB1;
+  transition: color 0.14s ease;
+}
+
+.curr-card:hover .curr-chevron {
+  color: var(--maroon);
+}
+
+/* Section List Page (Section.svg) */
+
+/* Section Card (normal #DAAB6E, hover #AF0307) */
+
+/* ==================== */
+/* Admin Timetable Flow */
+/* ==================== */
+
+.adm-tt-select-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.adm-curr-meta {
+  font-size: calc(11 * var(--u));
+  font-weight: 600;
+  color: var(--meta-text);
+  margin-top: calc(2 * var(--u));
+}
+
+.adm-tt-bar-left {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  min-width: 0;
+}
+
+.adm-tt-back-pill {
+  height: calc(25 * var(--u));
+  padding: 0 calc(10 * var(--u));
+  border-radius: 999px;
+  background-color: #D9E8F2;
+  font-size: calc(11.5 * var(--u));
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  cursor: pointer;
+}
+
+.adm-tt-back-pill svg {
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
+}
+
+.adm-tt-curr-badge {
+  height: calc(25 * var(--u));
+  padding: 0 calc(11 * var(--u));
+  border-radius: 999px;
+  background-color: var(--maroon-dark);
+  font-size: calc(11.5 * var(--u));
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+}
+
+.adm-sem-static {
+  justify-content: center;
+  cursor: default;
+}
+
+.adm-tt-status {
+  margin: calc(16 * var(--u)) 0;
+  text-align: center;
+  font-size: calc(12.5 * var(--u));
+  font-weight: 500;
+  color: #3D4B63;
+}
+
+.adm-tt-subtitle {
+  margin: calc(-6 * var(--u)) 0 calc(10 * var(--u)) calc(20 * var(--u));
+  font-size: calc(11 * var(--u));
+  font-weight: 500;
+  color: #3D4B63;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-tt-grid-wrap {
+  position: relative;
+}
+
+.adm-tt-empty {
+  position: absolute;
+  top: calc(180 * var(--u));
+  left: calc(74 * var(--u));
+  right: calc(10 * var(--u));
+  padding: calc(14 * var(--u)) calc(12 * var(--u));
+  border-radius: calc(12 * var(--u));
+  background-color: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 calc(4 * var(--u)) calc(14 * var(--u)) rgba(0, 21, 64, 0.08);
+  text-align: center;
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+  color: #3D4B63;
+  z-index: 5;
+}
+
+.adm-elective-tag {
+  padding: calc(2 * var(--u)) calc(8 * var(--u));
+  border-radius: 999px;
+  background-color: #FEF3C7;
+  color: #92400E;
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+}
+
+.adm-sec-list {
+  margin-top: calc(4 * var(--u));
+  padding-top: calc(8 * var(--u));
+  border-top: 1px solid rgba(0, 21, 64, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--u));
+  max-height: calc(160 * var(--u));
+  overflow-y: auto;
+}
+
+.adm-sec-heading {
+  margin: 0;
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+  color: #001540;
+}
+
+.adm-sec-item {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1.5 * var(--u));
+  padding: calc(6 * var(--u)) calc(8 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background-color: #F4F6FA;
+}
+
+.adm-sec-main {
+  font-size: calc(11 * var(--u));
+  font-weight: 600;
+  color: #001540;
+}
+
+.adm-sec-meta {
+  font-size: calc(10 * var(--u));
+  font-weight: 500;
+  color: #4B5563;
+}

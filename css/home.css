@@ -1,0 +1,136 @@
+/* home.css — Home Dashboard & Admin Alert Cards (Base) */
+
+/* ==================== */
+/* Student Homepage UI  */
+/* ==================== */
+
+/* Home: full-bleed navy hero + overlapping metric card */
+
+/* Announcement Banner Card (exact w=354.68, h=148.38, rx=12) */
+
+/* Caption overlay at bottom: h=30.64, gradient #6A1517 -> #991C1F */
+
+/* Quick Action Grid (exact 56x56 tiles at x=38, 128, 218, 308 -> 14px inset, 34px gap) */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, calc(56 * var(--u)));
+  justify-content: space-between;
+  row-gap: calc(16 * var(--u));
+  padding: 0 calc(14 * var(--u));
+}
+
+.quick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(9 * var(--u));
+  width: calc(56 * var(--u));
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--maroon);
+  cursor: pointer;
+  text-align: center;
+}
+
+.quick-tile {
+  width: calc(56 * var(--u));
+  height: calc(56 * var(--u));
+  border-radius: calc(13 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.quick-tile svg {
+  width: calc(34 * var(--u));
+  height: calc(34 * var(--u));
+}
+
+.quick-label {
+  font-size: calc(11.5 * var(--u));
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+/* Upcoming Schedule Section (cards: h=63.91, rx=22, gap=6.62) */
+
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6.62 * var(--u));
+}
+
+.schedule-card {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: calc(63.91 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background-color: var(--card-bg);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.schedule-card:hover {
+  transform: translateY(calc(-1 * var(--u)));
+}
+
+/* Course title starts at x=110.7 (87px from card left x=23.69); time centered around x=58 */
+
+.schedule-details {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: calc(6 * var(--u)) calc(14 * var(--u)) calc(6 * var(--u)) 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(5 * var(--u));
+}
+
+.schedule-course {
+  margin: 0;
+  font-size: calc(13.5 * var(--u));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.schedule-meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  font-size: calc(11.5 * var(--u));
+}
+
+.schedule-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  min-width: 0;
+}
+
+/* Placeholder Subpages */
+
+/* ==================== */
+/* Admin Alert Cards    */
+/* ==================== */
+
+.alert-badge-col {
+  flex: 0 0 calc(84 * var(--u));
+  padding: calc(6 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.alert-tag-text {
+  font-size: calc(11 * var(--u));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding-right: calc(10 * var(--u));
+}

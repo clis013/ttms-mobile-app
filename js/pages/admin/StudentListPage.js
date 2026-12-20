@@ -1,4 +1,5 @@
 import api from "../../services/api.js";
+import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
  * StudentListPage.js — FRONTEND VIEW (Options API: Admin-Only Student Directory)
@@ -9,6 +10,7 @@ import api from "../../services/api.js";
  */
 export default {
   name: "StudentListPage",
+  components: { ClassDetailModal },
   data() {
     return {
       // Reactive search text, dropdown filter selections, and selected student card
@@ -171,106 +173,97 @@ export default {
     <section class="lec-page">
       <!-- Student Directory List -->
       <template v-if="!selectedStudent">
-        <!-- Search Bar -->
-      <div class="lec-search-wrap">
-        <input
-          v-model="searchQuery"
-          type="search"
-          class="lec-search-input"
-          placeholder="Search here ..."
-          aria-label="Search student by name or matric ID"
-        />
-        <button
-          type="button"
-          class="lec-search-icon-btn"
-          :aria-label="searchQuery ? 'Clear search' : 'Search'"
-          @click="searchQuery ? (searchQuery = '') : null"
-        >
-          <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.8-3.8" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <!-- Curriculum & Year Filter Row + Count -->
-      <div class="lec-filter-row">
-        <div class="stu-filter-group">
-          <!-- Curriculum Filter -->
-          <div class="lec-filter-wrap">
+        <!-- Search Bar + Filter Icon -->
+        <div class="ui-search-row">
+          <div class="ui-search-wrap">
+            <input
+              v-model="searchQuery"
+              type="search"
+              class="ui-search-input"
+              placeholder="Search student name or matric ID..."
+              aria-label="Search student by name or matric ID"
+            />
             <button
               type="button"
-              class="lec-filter-pill"
-              aria-haspopup="listbox"
-              :aria-expanded="curriculumMenuOpen"
-              @click="toggleCurriculumMenu"
+              class="ui-search-icon-btn"
+              :aria-label="searchQuery ? 'Clear search' : 'Search'"
+              @click="searchQuery ? (searchQuery = '') : null"
             >
-              <span>{{ selectedCurriculumLabel }}</span>
-              <svg :class="{ open: curriculumMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-                <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.8-3.8" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12" />
               </svg>
             </button>
-
-            <div v-if="curriculumMenuOpen" class="lec-filter-menu" role="listbox" aria-label="Filter by curriculum">
-              <button
-                v-for="opt in curriculumOptions"
-                :key="opt.value"
-                type="button"
-                role="option"
-                class="tt-view-option"
-                :class="{ active: selectedCurriculum === opt.value }"
-                :aria-selected="selectedCurriculum === opt.value"
-                @click="selectCurriculum(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
           </div>
 
-          <!-- Year Filter -->
-          <div class="lec-filter-wrap">
+          <div class="ui-filter-wrap">
             <button
               type="button"
-              class="lec-filter-pill stu-year-pill"
-              aria-haspopup="listbox"
-              :aria-expanded="yearMenuOpen"
-              @click="toggleYearMenu"
+              class="ui-filter-icon-btn"
+              :class="{ active: curriculumMenuOpen || selectedCurriculum !== 'ALL' || selectedYear !== 'ALL' }"
+              :aria-expanded="curriculumMenuOpen"
+              aria-label="Filter students by curriculum and year"
+              @click="curriculumMenuOpen = !curriculumMenuOpen"
             >
-              <span>{{ selectedYearLabel }}</span>
-              <svg :class="{ open: yearMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-                <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
               </svg>
+              <span v-if="selectedCurriculum !== 'ALL' || selectedYear !== 'ALL'" class="ui-filter-badge-txt">
+                {{ [selectedCurriculum !== 'ALL' ? selectedCurriculum : '', selectedYear !== 'ALL' ? selectedYearLabel : ''].filter(Boolean).join(' · ') }}
+              </span>
+              <span v-if="selectedCurriculum !== 'ALL' || selectedYear !== 'ALL'" class="ui-filter-dot" aria-hidden="true"></span>
             </button>
 
-            <div v-if="yearMenuOpen" class="lec-filter-menu" role="listbox" aria-label="Filter by year">
-              <button
-                v-for="opt in yearOptions"
-                :key="opt.value"
-                type="button"
-                role="option"
-                class="tt-view-option"
-                :class="{ active: selectedYear === opt.value }"
-                :aria-selected="selectedYear === opt.value"
-                @click="selectYear(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
+            <div v-if="curriculumMenuOpen" class="ui-filter-popover" role="dialog" aria-label="Student Filters">
+              <div class="ui-filter-group">
+                <span class="ui-filter-group-label">Curriculum</span>
+                <div class="ui-filter-pills">
+                  <button
+                    v-for="opt in curriculumOptions"
+                    :key="opt.value"
+                    type="button"
+                    class="ui-filter-pill"
+                    :class="{ active: selectedCurriculum === opt.value }"
+                    @click="selectedCurriculum = opt.value"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="ui-filter-group">
+                <span class="ui-filter-group-label">Year</span>
+                <div class="ui-filter-pills">
+                  <button
+                    v-for="opt in yearOptions"
+                    :key="opt.value"
+                    type="button"
+                    class="ui-filter-pill"
+                    :class="{ active: selectedYear === opt.value }"
+                    @click="selectedYear = opt.value"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <span class="lec-count">
-          {{ filteredStudents.length }} {{ filteredStudents.length === 1 ? 'student' : 'students' }}
-        </span>
-      </div>
+        <!-- Result Count -->
+        <div class="ui-filter-row" style="justify-content: flex-end;">
+          <span class="lec-count">
+            {{ filteredStudents.length }} {{ filteredStudents.length === 1 ? 'student' : 'students' }}
+          </span>
+        </div>
 
-      <!-- Loading State -->
-      <div v-if="loading" class="lec-empty">
-        <p>Loading students...</p>
-      </div>
+        <!-- Loading State -->
+        <div v-if="loading" class="ui-empty-box">
+          Loading students...
+        </div>
 
       <!-- Student Cards -->
       <div v-else-if="filteredStudents.length" class="lec-list">
@@ -370,23 +363,20 @@ export default {
         </div>
 
         <!-- Class Detail Modal -->
-        <div v-if="selectedStudentEvent" class="notif-modal-backdrop" @click.self="selectedStudentEvent = null">
-          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
-            <div class="notif-modal-head">
-              <h2 class="notif-modal-title">{{ selectedStudentEvent.code }}</h2>
-              <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedStudentEvent = null">
-                &times;
-              </button>
-            </div>
-            <div class="ven-list" style="gap: calc(6 * var(--u));">
-              <p class="ven-name">{{ selectedStudentEvent.courseName || selectedStudentEvent.title }}</p>
-              <p class="ven-location">Section: {{ selectedStudentEvent.section || '-' }}</p>
-              <p class="ven-location">Lecturer: {{ selectedStudentEvent.lecturer || 'Faculty Lecturer' }}</p>
-              <p class="ven-location">Time: {{ selectedStudentEvent.startHour }}:00 - {{ selectedStudentEvent.startHour + selectedStudentEvent.durationHours }}:00</p>
-              <p class="ven-location">Venue: {{ selectedStudentEvent.venue }}</p>
-            </div>
-          </div>
-        </div>
+        <class-detail-modal
+          :visible="Boolean(selectedStudentEvent)"
+          :title="selectedStudentEvent ? selectedStudentEvent.code : ''"
+          aria-label="Class Details"
+          @close="selectedStudentEvent = null"
+        >
+          <template v-if="selectedStudentEvent">
+            <p class="ven-name">{{ selectedStudentEvent.courseName || selectedStudentEvent.title }}</p>
+            <p class="ven-location">Section: {{ selectedStudentEvent.section || '-' }}</p>
+            <p class="ven-location">Lecturer: {{ selectedStudentEvent.lecturer || 'Faculty Lecturer' }}</p>
+            <p class="ven-location">Time: {{ selectedStudentEvent.startHour }}:00 - {{ selectedStudentEvent.startHour + selectedStudentEvent.durationHours }}:00</p>
+            <p class="ven-location">Venue: {{ selectedStudentEvent.venue }}</p>
+          </template>
+        </class-detail-modal>
       </template>
     </section>
   `
