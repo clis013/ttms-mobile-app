@@ -1,4 +1,5 @@
 import api from "../../services/api.js";
+import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
  * FILE PURPOSE: Shared Lecturer Information & Weekly Schedule Page (Options API — US006).
@@ -13,6 +14,7 @@ import api from "../../services/api.js";
  */
 export default {
   name: "LecturerDetailPage",
+  components: { ClassDetailModal },
   props: {
     currentRole: {
       type: String,
@@ -296,26 +298,23 @@ export default {
       </div>
 
       <!-- Class Detail Modal -->
-      <div v-if="selectedEvent" class="notif-modal-backdrop" @click.self="selectedEvent = null">
-        <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
-          <div class="notif-modal-head">
-            <h2 class="notif-modal-title">{{ selectedEvent.code }}</h2>
-            <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedEvent = null">
-              &times;
-            </button>
-          </div>
-          <div class="ven-list" style="gap: calc(6 * var(--u));">
-            <p class="ven-name">{{ displayCourseName(selectedEvent) }}</p>
-            <p class="ven-location">Section: {{ selectedEvent.section }}</p>
-            <p v-if="selectedEvent.studentsCount !== null && selectedEvent.studentsCount !== undefined" class="ven-location">
-              Students: {{ selectedEvent.studentsCount }}
-            </p>
-            <p class="ven-location">Lecturer: {{ routeParams.lecturerName || selectedEvent.lecturer || 'Faculty Lecturer' }}</p>
-            <p class="ven-location">Time: {{ selectedEvent.startHour }}:00 - {{ selectedEvent.startHour + selectedEvent.durationHours }}:00</p>
-            <p class="ven-location">Venue: {{ selectedEvent.venue }}</p>
-          </div>
-        </div>
-      </div>
+      <class-detail-modal
+        :visible="Boolean(selectedEvent)"
+        :title="selectedEvent ? selectedEvent.code : ''"
+        aria-label="Class Details"
+        @close="selectedEvent = null"
+      >
+        <template v-if="selectedEvent">
+          <p class="ven-name">{{ displayCourseName(selectedEvent) }}</p>
+          <p class="ven-location">Section: {{ selectedEvent.section }}</p>
+          <p v-if="selectedEvent.studentsCount !== null && selectedEvent.studentsCount !== undefined" class="ven-location">
+            Students: {{ selectedEvent.studentsCount }}
+          </p>
+          <p class="ven-location">Lecturer: {{ routeParams.lecturerName || selectedEvent.lecturer || 'Faculty Lecturer' }}</p>
+          <p class="ven-location">Time: {{ selectedEvent.startHour }}:00 - {{ selectedEvent.startHour + selectedEvent.durationHours }}:00</p>
+          <p class="ven-location">Venue: {{ selectedEvent.venue }}</p>
+        </template>
+      </class-detail-modal>
     </section>
   `
 };

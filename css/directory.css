@@ -1,0 +1,466 @@
+/* directory.css — Lecturer List/Detail, Student List & Venue List/Schedule */
+
+/* ==================== */
+/* Lecturer List Page   */
+/* ==================== */
+
+.page-lecturers,
+.page-lecturer-detail,
+.page-students,
+.page-venues,
+.page-events,
+.page-more {
+  padding: calc(18 * var(--u)) calc(23.66 * var(--u)) calc(20 * var(--u));
+}
+
+.lec-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+}
+
+/* Search Bar Pill (inspired by draft, harmonized with app palette) */
+
+/* Filter Row: Curriculum Dropdown Pill + Result Count */
+
+.lec-count {
+  font-size: calc(11.5 * var(--u));
+  font-weight: 600;
+  color: var(--meta-text);
+}
+
+/* Lecturer Cards List */
+.lec-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+}
+
+.lec-card {
+  width: 100%;
+  padding: calc(12 * var(--u));
+  border-radius: calc(17.5 * var(--u));
+  display: flex;
+  align-items: stretch;
+  gap: calc(13 * var(--u));
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.lec-card:hover {
+  transform: translateY(calc(-1 * var(--u)));
+}
+
+/* Flush Photo + Top-Right Maroon Curriculum Pill (Lecturer Card Prototype) */
+.lec-card-flush {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.lec-card-flush .lec-photo-box {
+  height: auto;
+  border-radius: 0;
+  border: none;
+}
+
+.lec-card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+}
+
+.lec-curr-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(3 * var(--u)) calc(12 * var(--u));
+  border-radius: 999px;
+  background-color: var(--maroon-dark);
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lec-photo-box {
+  flex: 0 0 calc(100 * var(--u));
+  height: calc(106 * var(--u));
+  border-radius: calc(13 * var(--u));
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lec-photo-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lec-card-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: calc(6 * var(--u));
+  padding: calc(2 * var(--u)) 0;
+}
+
+.lec-name {
+  margin: 0;
+  font-size: calc(14.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lec-meta-lines {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--u));
+  font-size: calc(11.2 * var(--u));
+  line-height: 1.25;
+}
+
+.lec-meta-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lec-empty {
+  padding: calc(24 * var(--u)) calc(18 * var(--u));
+  border-radius: calc(17.5 * var(--u));
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(10 * var(--u));
+}
+
+.lec-empty p {
+  margin: 0;
+  font-size: calc(13 * var(--u));
+  color: var(--meta-text);
+}
+
+.lec-reset-btn {
+  padding: calc(6 * var(--u)) calc(14 * var(--u));
+  border: none;
+  border-radius: 999px;
+  background-color: var(--maroon-dark);
+  font-size: calc(12 * var(--u));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ==================== */
+/* Venue List Page      */
+/* ==================== */
+
+.ven-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(13 * var(--u));
+}
+
+.ven-avail-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+}
+
+.ven-avail-card {
+  padding: calc(16 * var(--u));
+  border-radius: calc(16 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+}
+
+.ven-avail-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--u));
+}
+
+.ven-avail-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+}
+
+.ven-avail-heading {
+  margin: 0;
+  font-size: calc(13.5 * var(--u));
+  font-weight: 700;
+  color: var(--maroon-dark);
+}
+
+.ven-clear-slots {
+  border: none;
+  background: transparent;
+  color: var(--crimson);
+  font-family: inherit;
+  font-size: calc(11.5 * var(--u));
+  font-weight: 700;
+  cursor: pointer;
+  padding: calc(2 * var(--u)) calc(6 * var(--u));
+}
+
+.ven-week-options {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+
+.ven-week-option {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  padding: calc(4 * var(--u)) calc(2 * var(--u));
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ven-week-option.active {
+  background: transparent;
+}
+
+.ven-week-option input[type="radio"] {
+  accent-color: var(--crimson);
+  margin: 0;
+}
+
+.ven-week-title {
+  display: block;
+  font-size: calc(12.5 * var(--u));
+  font-weight: 700;
+  color: var(--maroon);
+}
+
+.ven-week-sub {
+  display: block;
+  font-size: calc(11 * var(--u));
+  color: #475569;
+}
+
+.ven-custom-dates {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+}
+
+.ven-date-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(36 * var(--u));
+  padding: 0 calc(8 * var(--u));
+  border-radius: calc(10 * var(--u));
+  border: 1px solid rgba(0, 71, 99, 0.25);
+  background: #FFFFFF;
+  color: var(--maroon);
+  font-family: inherit;
+  font-size: calc(11.5 * var(--u));
+}
+
+.ven-date-sep {
+  font-size: calc(12 * var(--u));
+  font-weight: 700;
+  color: var(--maroon-dark);
+}
+
+.ven-slot-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(8, auto);
+  gap: calc(6 * var(--u)) calc(10 * var(--u));
+}
+
+.ven-slot-check {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  padding: calc(5 * var(--u)) calc(6 * var(--u));
+  border-radius: calc(8 * var(--u));
+  cursor: pointer;
+}
+
+.ven-slot-check input[type="checkbox"] {
+  accent-color: var(--crimson);
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.ven-slot-time {
+  font-size: calc(10.5 * var(--u));
+  font-weight: 600;
+  color: var(--maroon);
+  white-space: nowrap;
+}
+
+.ven-avail-results {
+  margin-top: calc(4 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--u));
+}
+
+.ven-avail-res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ven-avail-res-head h3 {
+  margin: 0;
+  font-size: calc(15 * var(--u));
+  font-weight: 700;
+  color: var(--maroon-dark);
+}
+
+.ven-card-clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ven-card-clickable:hover {
+  transform: translateY(calc(-1.5 * var(--u)));
+}
+
+.ven-card-clickable:active {
+  transform: scale(0.985);
+}
+
+.ven-sched-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10 * var(--u));
+  padding: calc(12 * var(--u)) calc(16 * var(--u));
+  border-radius: calc(16 * var(--u));
+  margin-bottom: calc(10 * var(--u));
+}
+
+.ven-sched-name {
+  margin: 0;
+  font-size: calc(16 * var(--u));
+  font-weight: 700;
+}
+
+.ven-sched-loc {
+  margin: calc(2 * var(--u)) 0 0;
+  font-size: calc(12 * var(--u));
+}
+
+.ven-card {
+  width: 100%;
+  padding: calc(14 * var(--u)) calc(18 * var(--u));
+  border-radius: calc(17.5 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--u));
+}
+
+.ven-name {
+  margin: 0;
+  font-size: calc(15 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ven-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10 * var(--u));
+}
+
+.ven-location {
+  font-size: calc(12.2 * var(--u));
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ven-status-tag {
+  flex-shrink: 0;
+  min-width: calc(74 * var(--u));
+  height: calc(22 * var(--u));
+  padding: 0 calc(10 * var(--u));
+  border-radius: 999px;
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tag-available {
+  background-color: #DCFCE7;
+  color: #15803D;
+}
+
+.tag-used {
+  background-color: #FEE2E2;
+  color: #B91C1C;
+}
+
+/* ==================== */
+/* Events Page          */
+/* ==================== */
+
+/* ==================== */
+/* Student List Extras  */
+/* ==================== */
+
+.stu-year-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(3 * var(--u)) calc(8 * var(--u));
+  border-radius: 999px;
+  background-color: #FEB254;
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.stu-pills-top {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  flex-shrink: 0;
+}
+
+.stu-pills-top .lec-curr-pill {
+  padding: calc(3 * var(--u)) calc(9 * var(--u));
+  font-size: calc(10 * var(--u));
+}
+
+/* Full-width Venue Page Tabs Container */
+
+/* Full-width Venue Page Tabs Container */
+.page-venues {
+  padding: 0 0 calc(18 * var(--u)) 0;
+}
+
+.ven-full-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ven-body-pad {
+  padding: calc(14 * var(--u)) calc(18 * var(--u)) 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+}

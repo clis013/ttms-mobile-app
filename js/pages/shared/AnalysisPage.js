@@ -1,18 +1,24 @@
 import api from "../../services/api.js";
 import clashDetector from "../../services/clashDetector.js";
+import StudentDensityPanel from "../../components/analysis/StudentDensityPanel.js";
+import CourseEnrollmentPanel from "../../components/analysis/CourseEnrollmentPanel.js";
 
 /**
  * AnalysisPage.js — FRONTEND VIEW (Options API: Timetable, Workload & Clash Analysis)
  * -----------------------------------------------------------------------------
  * Role-specific inner tabs:
- *   - Student  : Timetable | Clash
- *   - Lecturer : Workload  | Timetable | Clash
- *   - Admin    : Student   | Course    | Lecturer | Clash
+ *   - Student  : Workload | Clash
+ *   - Lecturer : Workload | Clash
+ *   - Admin    : Student (StudentDensityPanel) | Course (CourseEnrollmentPanel) | Lecturer | Clash
  * Clash tab is strictly read-only: it displays clashes and suggested solutions
  * that were already detected in advance by clashDetector.js in js/app.js.
  */
 export default {
   name: "AnalysisPage",
+  components: {
+    StudentDensityPanel,
+    CourseEnrollmentPanel
+  },
   props: {
     currentRole: {
       type: String,
@@ -52,45 +58,6 @@ export default {
         { value: "lecturer", label: "Lecturer & Time" },
         { value: "venue", label: "Space & Time" }
       ],
-      // US015: Selected day for personal daily breakdown
-      selectedAnalysisDay: "Mon",
-      // US018: Admin Student Density live data, loading/error state, day/slot filter & tapped slot
-      adminDensityDay: "ALL",
-      adminDensitySlot: "ALL",
-      adminDensityFilterOpen: false,
-      adminDensityDayOptions: [
-        { value: "ALL", label: "All Week" },
-        { value: "Mon", label: "Mon" },
-        { value: "Tue", label: "Tue" },
-        { value: "Wed", label: "Wed" },
-        { value: "Thu", label: "Thu" },
-        { value: "Fri", label: "Fri" },
-        { value: "Sat", label: "Sat" },
-        { value: "Sun", label: "Sun" }
-      ],
-      selectedDensitySlotKey: null,
-      studentDensity: null,
-      densityLoading: false,
-      densityError: "",
-      // US017: Admin Course Enrollment filter, search, chart mode & section sort
-      adminCourseYear: "ALL",
-      adminCourseYearOptions: [
-        { value: "ALL", label: "All" },
-        { value: "Year 1", label: "Year 1" },
-        { value: "Year 2", label: "Year 2" },
-        { value: "Year 3", label: "Year 3" },
-        { value: "Year 4", label: "Year 4" },
-        { value: "Other", label: "Other" }
-      ],
-      adminCourseSearch: "",
-      adminCourseSort: "desc",
-      adminCourseFilterOpen: false,
-      adminCourseChartMode: "top",
-      adminSectionSortBy: "students",
-      adminSectionSortDir: "desc",
-      adminCourseLoading: false,
-      adminCourseError: "",
-      expandedCourseCode: null,
       secondaryChartReady: false,
 
       // US015: Personal Timetable & Workload Analysis (Student / Lecturer)
@@ -435,59 +402,6 @@ export default {
       return `${start}-${end} of ${total}`;
     },
 
-    filteredAdminCourses() {
-      const q = this.adminCourseSearch.trim().toLowerCase();
-      return (this.adminData.courses || []).filter((c) => {
-        const matchYear = this.adminCourseYear === "ALL" || c.year === this.adminCourseYear;
-        if (!matchYear) return false;
-        if (!q) return true;
-        return (
-          (c.code || "").toLowerCase().includes(q) ||
-          (c.name || "").toLowerCase().includes(q)
-        );
-      });
-    },
-
-    sortedAdminCourses() {
-      const list = [...this.filteredAdminCourses];
-      list.sort((a, b) =>
-        this.adminCourseSort === "asc"
-          ? a.students - b.students || a.code.localeCompare(b.code)
-          : b.students - a.students || a.code.localeCompare(b.code)
-      );
-      return list;
-    },
-
-    courseChartItems() {
-      const list = [...this.filteredAdminCourses];
-      list.sort((a, b) =>
-        this.adminCourseChartMode === "lowest"
-          ? a.students - b.students || a.code.localeCompare(b.code)
-          : b.students - a.students || a.code.localeCompare(b.code)
-      );
-      return list.slice(0, 8);
-    },
-
-    courseEnrollmentSummary() {
-      const list = this.sortedAdminCourses;
-      const totalCourses = list.length;
-      const totalStudents = list.reduce((sum, c) => sum + (Number(c.students) || 0), 0);
-      const totalSections = list.reduce((sum, c) => sum + (Number(c.sections) || 0), 0);
-      const avgPerSection = totalSections > 0 ? Math.round(totalStudents / totalSections) : 0;
-      const lowSectionCount = list.reduce((sum, c) => sum + (Number(c.lowSectionCount) || 0), 0);
-      return {
-        totalCourses,
-        totalStudents,
-        totalSections,
-        avgPerSection,
-        lowSectionCount
-      };
-    },
-
-    hasActiveCourseFilter() {
-      return this.adminCourseYear !== "ALL" || this.adminCourseSort !== "desc";
-    },
-
     adminStudentClashes() {
       return [
         {
@@ -579,88 +493,6 @@ export default {
       ];
     },
 
-    activeDensity() {
-      if (!this.studentDensity) {
-        return {
-          hasClasses: false,
-          peakHour: "-",
-          peakStudents: 0,
-          offPeakHour: "-",
-          offPeakStudents: 0,
-          slots: [],
-          totalStudentRecords: 0,
-          sesi: "",
-          semester: ""
-        };
-      }
-      if (this.adminDensityDay === "ALL") {
-        return {
-          hasClasses: this.studentDensity.hasAnyClasses,
-          peakHour: this.studentDensity.peakHour,
-          peakStudents: this.studentDensity.peakStudents,
-          offPeakHour: this.studentDensity.offPeakHour,
-          offPeakStudents: this.studentDensity.offPeakStudents,
-          slots: this.studentDensity.densityByHour || [],
-          totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
-          sesi: this.studentDensity.sesi || "",
-          semester: this.studentDensity.semester || ""
-        };
-      }
-      const dayInfo = this.studentDensity.byDay && this.studentDensity.byDay[this.adminDensityDay];
-      if (!dayInfo) {
-        return {
-          hasClasses: false,
-          peakHour: "-",
-          peakStudents: 0,
-          offPeakHour: "-",
-          offPeakStudents: 0,
-          slots: [],
-          totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
-          sesi: this.studentDensity.sesi || "",
-          semester: this.studentDensity.semester || ""
-        };
-      }
-      return {
-        hasClasses: dayInfo.hasClasses,
-        peakHour: dayInfo.peakHour,
-        peakStudents: dayInfo.peakStudents,
-        offPeakHour: dayInfo.offPeakHour,
-        offPeakStudents: dayInfo.offPeakStudents,
-        slots: dayInfo.slots || [],
-        totalStudentRecords: this.studentDensity.totalStudentRecords || 0,
-        sesi: this.studentDensity.sesi || "",
-        semester: this.studentDensity.semester || ""
-      };
-    },
-
-    densitySlotOptions() {
-      const slots = this.activeDensity.slots || [];
-      return [
-        { value: "ALL", label: "All Slots" },
-        ...slots.map((h) => ({ value: String(h.hour), label: h.label }))
-      ];
-    },
-
-    filteredDensitySlots() {
-      const slots = this.activeDensity.slots || [];
-      if (this.adminDensitySlot === "ALL") return slots;
-      return slots.filter((h) => String(h.hour) === String(this.adminDensitySlot));
-    },
-
-    hasActiveDensityFilter() {
-      return this.adminDensityDay !== "ALL" || this.adminDensitySlot !== "ALL";
-    },
-
-    activeDensityFilterBadge() {
-      const parts = [];
-      if (this.adminDensityDay !== "ALL") parts.push(this.adminDensityDay);
-      if (this.adminDensitySlot !== "ALL") {
-        const match = this.densitySlotOptions.find((o) => o.value === String(this.adminDensitySlot));
-        parts.push(match ? match.label : `${this.adminDensitySlot}:00`);
-      }
-      return parts.join(" · ");
-    },
-
     fallbackBars() {
       if (this.currentRole === "Student" && this.activeTab === "timetable") {
         const max = Math.max(...this.studentData.dailyHours.map((d) => d.hours), 1);
@@ -689,43 +521,12 @@ export default {
           color: c.color
         }));
       }
-      if (this.currentRole === "Admin" && this.activeTab === "student") {
-        const slots = this.filteredDensitySlots;
-        const max = Math.max(...slots.map((h) => h.students), 1);
-        const peakCutoff = max * 0.8;
-        return slots.map((h) => ({
-          key: h.key,
-          label: h.label,
-          value: h.students,
-          pct: h.students > 0 ? Math.round((h.students / max) * 100) : 0,
-          color: h.students >= peakCutoff && h.students > 0 ? "#D97706" : "#0077A8"
-        }));
-      }
-      if (this.currentRole === "Admin" && this.activeTab === "course") {
-        const items = this.courseChartItems;
-        const max = Math.max(...items.map((c) => c.students), 1);
-        return items.map((c) => ({
-          label: c.code.slice(0, 8),
-          value: c.students,
-          pct: Math.round((c.students / max) * 100),
-          color: c.hasLowSection ? "#FEB254" : "#0077A8"
-        }));
-      }
       return [];
     },
 
     chartTitle() {
       if (this.currentRole === "Student" && this.activeTab === "workload") return "Weekly Class Hours";
       if (this.currentRole === "Lecturer" && this.activeTab === "workload") return "Weekly Teaching Hours";
-      if (this.currentRole === "Admin" && this.activeTab === "student") {
-        return this.adminDensityDay === "ALL"
-          ? "Weekly Students by Hour"
-          : `Students on Campus (${this.adminDensityDay})`;
-      }
-      if (this.currentRole === "Admin" && this.activeTab === "course") {
-        const prefix = this.adminCourseChartMode === "lowest" ? "Lowest Enrolled" : "Top Enrolled";
-        return this.adminCourseYear === "ALL" ? prefix : `${prefix} (${this.adminCourseYear})`;
-      }
       return "";
     }
   },
@@ -757,53 +558,21 @@ export default {
     currentRole() {
       this.activeTab = this.tabs[0].id;
       this.chartReady = false;
-      this.expandedCourseCode = null;
-      this.adminCourseFilterOpen = false;
       this.adminLecturerFilterOpen = false;
-      this.adminDensityFilterOpen = false;
       this.loadAnalysisData();
       this.$nextTick(() => this.drawActiveChart());
     },
     activeTab(newTab) {
       this.chartReady = false;
-      this.adminCourseFilterOpen = false;
-      this.adminDensityFilterOpen = false;
-      if (this.currentRole === "Admin" && newTab === "student" && !this.studentDensity && !this.densityLoading) {
-        this.loadStudentDensity();
-      }
-      if (this.currentRole === "Admin" && newTab === "course") {
-        this.loadCourseEnrollment();
-      }
       if (this.currentRole === "Admin" && newTab === "lecturer" && !this.lecturerWorkloadLoading && !this.adminLecturerWorkload.length) {
         this.loadFacultyLecturerWorkload();
       }
       this.$nextTick(() => this.drawActiveChart());
     },
-    adminDensityDay() {
-      this.filterDensityByDay();
-    },
-    adminDensitySlot() {
-      this.selectedDensitySlotKey = null;
-      this.$nextTick(() => this.drawActiveChart());
-    },
     adminLecturerSearch() { this.adminLecturerPage = 1; },
     adminLecturerFilter() { this.adminLecturerPage = 1; },
     adminLecturerRangeFilter() { this.adminLecturerPage = 1; this.$nextTick(() => this.drawActiveChart()); },
-    adminLecturerSort() { this.adminLecturerPage = 1; },
-    adminCourseYear() {
-      this.expandedCourseCode = null;
-      this.$nextTick(() => this.drawActiveChart());
-    },
-    adminCourseSort(val) {
-      this.adminCourseChartMode = val === "asc" ? "lowest" : "top";
-      this.$nextTick(() => this.drawActiveChart());
-    },
-    adminCourseChartMode() {
-      this.$nextTick(() => this.drawActiveChart());
-    },
-    adminCourseSearch() {
-      this.$nextTick(() => this.drawActiveChart());
-    }
+    adminLecturerSort() { this.adminLecturerPage = 1; }
   },
   mounted() {
     const requestedTab = this.routeParams && this.routeParams.tab;
@@ -853,119 +622,10 @@ export default {
       }
     },
 
-    async loadCourseEnrollment() {
-      if (this.adminData.courses && this.adminData.courses.length) {
-        this.$nextTick(() => this.drawActiveChart());
-        return;
-      }
-      this.adminCourseLoading = true;
-      this.adminCourseError = "";
-      try {
-        const result = await api.getCourseEnrollmentAnalysis();
-        this.adminData.courses = (result && result.courses) || [];
-        this.$nextTick(() => this.drawActiveChart());
-      } catch (err) {
-        console.log("[US017] Failed to load course enrollment:", err);
-        this.adminData.courses = [];
-        this.adminCourseError = "Unable to load course enrollment data, please try again later.";
-      } finally {
-        this.adminCourseLoading = false;
-      }
-    },
-
-    setSectionSort(field) {
-      if (this.adminSectionSortBy === field) {
-        this.adminSectionSortDir = this.adminSectionSortDir === "desc" ? "asc" : "desc";
-      } else {
-        this.adminSectionSortBy = field;
-        this.adminSectionSortDir = field === "students" ? "desc" : "asc";
-      }
-    },
-
-    sortedSectionsForCourse(course) {
-      const list = [...((course && course.sectionList) || [])];
-      const by = this.adminSectionSortBy;
-      const dir = this.adminSectionSortDir;
-      list.sort((a, b) => {
-        if (by === "section") {
-          const na = Number(a.rawSection);
-          const nb = Number(b.rawSection);
-          const cmp = Number.isFinite(na) && Number.isFinite(nb)
-            ? na - nb
-            : String(a.rawSection).localeCompare(String(b.rawSection));
-          return dir === "asc" ? cmp : -cmp;
-        }
-        const cmp = (Number(a.students) || 0) - (Number(b.students) || 0);
-        if (cmp !== 0) return dir === "asc" ? cmp : -cmp;
-        return String(a.sectionNo).localeCompare(String(b.sectionNo));
-      });
-      return list;
-    },
-
-    getSectionExtremes(course) {
-      const list = (course && course.sectionList) || [];
-      if (!list.length) {
-        return { highest: null, lowest: null, hasRange: false };
-      }
-      let highest = list[0];
-      let lowest = list[0];
-      for (let i = 1; i < list.length; i++) {
-        if (list[i].students > highest.students) highest = list[i];
-        if (list[i].students < lowest.students) lowest = list[i];
-      }
-      const hasRange = list.length > 1 && highest.students !== lowest.students;
-      return { highest, lowest, hasRange };
-    },
-
-    filterDensityByDay() {
-      this.selectedDensitySlotKey = null;
-      this.chartReady = false;
-      this.$nextTick(() => this.drawActiveChart());
-    },
-
-    toggleDensitySlot(slotKey) {
-      this.selectedDensitySlotKey = this.selectedDensitySlotKey === slotKey ? null : slotKey;
-    },
-
-    getSlotDayMetrics(slot) {
-      const map = {};
-      const raw = (slot && slot.dayBreakdown) || [];
-      for (let i = 0; i < raw.length; i++) {
-        map[raw[i].day] = Number(raw[i].students) || 0;
-      }
-      const baseDays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-      const metrics = baseDays.map((d) => ({ day: d, students: map[d] || 0 }));
-      if (map.Sat > 0) metrics.push({ day: "Sat", students: map.Sat });
-      if (map.Sun > 0) metrics.push({ day: "Sun", students: map.Sun });
-      return metrics;
-    },
-
-    async loadStudentDensity(forceRefresh = false) {
-      this.densityLoading = true;
-      this.densityError = "";
-      this.chartReady = false;
-      try {
-        const result = await api.getStudentDensityAnalysis({ forceRefresh });
-        this.studentDensity = result;
-        this.selectedDensitySlotKey = null;
-        this.$nextTick(() => this.drawActiveChart());
-      } catch (err) {
-        console.log("[US018] Failed to load student density:", err);
-        this.studentDensity = null;
-        this.densityError = "Unable to generate student density analysis, please try again later";
-      } finally {
-        this.densityLoading = false;
-      }
-    },
-
     async loadAnalysisData() {
       if (this.currentRole === "Admin") {
-        if (this.activeTab === "course") {
-          await this.loadCourseEnrollment();
-        } else if (this.activeTab === "lecturer") {
+        if (this.activeTab === "lecturer") {
           await this.loadFacultyLecturerWorkload();
-        } else {
-          await this.loadStudentDensity();
         }
         return;
       }
@@ -1097,11 +757,8 @@ export default {
           return;
         }
       }
-      if (this.currentRole === "Admin" && this.activeTab === "student") {
-        if (this.densityLoading || this.densityError || !this.activeDensity.hasClasses) {
-          this.chartReady = false;
-          return;
-        }
+      if (this.currentRole === "Admin" && (this.activeTab === "student" || this.activeTab === "course")) {
+        return;
       }
       if (typeof window.google === "undefined" || !window.google.charts) {
         this.chartReady = false;
@@ -1115,6 +772,14 @@ export default {
 
         const width = container.clientWidth || 310;
         const height = container.clientHeight || 205;
+        const baseOptions = {
+          width,
+          height,
+          backgroundColor: "transparent",
+          legend: { position: "none" },
+          chartArea: { left: 38, right: 10, top: 16, bottom: 28 },
+          vAxis: { minValue: 0 }
+        };
 
         let chart;
         let data;
@@ -1151,72 +816,13 @@ export default {
           return;
         }
 
-        if (this.currentRole === "Lecturer" && this.activeTab === "workload") {
-          const rows = [["Course", "Hours"]];
-          this.lecturerData.courseHours.forEach((c) => rows.push([c.code, c.hours]));
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.PieChart(container);
-          chart.draw(data, {
-            width,
-            height,
-            backgroundColor: "transparent",
-            legend: { position: "none" },
-            pieSliceText: "value",
-            colors: ["#0077A8", "#001540", "#FEB254", "#2EB8AC"],
-            chartArea: { left: 10, right: 10, top: 10, bottom: 10 }
-          });
-          this.chartReady = true;
-          return;
-        }
-
-        if (this.currentRole === "Admin" && this.activeTab === "course") {
-          const items = this.courseChartItems;
-          if (!items.length) {
-            this.chartReady = false;
-            return;
-          }
-          const rows = [["Course", "Students", { role: "style" }, { role: "annotation" }]];
-          items.forEach((c) => {
-            rows.push([c.code, c.students, c.hasLowSection ? "#FEB254" : "#0077A8", String(c.students)]);
-          });
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.BarChart(container);
-          chart.draw(data, {
-            width,
-            height,
-            backgroundColor: "transparent",
-            legend: { position: "none" },
-            chartArea: { left: 72, right: 28, top: 10, bottom: 24 },
-            hAxis: { minValue: 0 }
-          });
-          this.chartReady = true;
-          return;
-        }
-
         const rows = [["Label", "Value", { role: "style" }, { role: "annotation" }]];
         const bars = this.fallbackBars;
+        if (!bars.length) return;
         bars.forEach((b) => rows.push([b.label, b.value, b.color, String(b.value)]));
         data = window.google.visualization.arrayToDataTable(rows);
         chart = new window.google.visualization.ColumnChart(container);
-        if (this.currentRole === "Admin" && this.activeTab === "student") {
-          window.google.visualization.events.addListener(chart, "select", () => {
-            const selection = chart.getSelection();
-            if (selection && selection.length && selection[0].row !== null) {
-              const picked = bars[selection[0].row];
-              if (picked && picked.key) {
-                this.toggleDensitySlot(picked.key);
-              }
-            }
-          });
-        }
-        chart.draw(data, {
-          width,
-          height,
-          backgroundColor: "transparent",
-          legend: { position: "none" },
-          chartArea: { left: 38, right: 10, top: 16, bottom: 28 },
-          vAxis: { minValue: 0 }
-        });
+        chart.draw(data, baseOptions);
         this.chartReady = true;
       });
     }
@@ -1224,13 +830,13 @@ export default {
   template: `
     <section class="ana-page">
       <!-- Role-specific inner tabs -->
-      <div class="ana-tabs" role="tablist" aria-label="Analysis Tabs">
+      <div class="ui-tabs" role="tablist" aria-label="Analysis Tabs">
         <button
           v-for="tab in tabs"
           :key="tab.id"
           type="button"
           role="tab"
-          class="ana-tab"
+          class="ui-tab"
           :class="{ active: activeTab === tab.id }"
           :aria-selected="activeTab === tab.id"
           @click="selectTab(tab.id)"
@@ -1254,18 +860,18 @@ export default {
             </div>
           </div>
 
-          <div v-if="personalLoading" class="ana-empty-box">
+          <div v-if="personalLoading" class="ui-empty-box">
             Loading personal workload analysis...
           </div>
 
-          <div v-else-if="personalError" class="density-error-box">
-            <p class="density-error-text">{{ personalError }}</p>
-            <button type="button" class="density-retry-btn" @click="loadPersonalWorkload">
+          <div v-else-if="personalError" class="ui-error-box">
+            <p class="ui-error-text">{{ personalError }}</p>
+            <button type="button" class="ui-retry-btn" @click="loadPersonalWorkload">
               Try Again
             </button>
           </div>
 
-          <div v-else-if="!activePersonalWorkload.hasClasses" class="ana-empty-box">
+          <div v-else-if="!activePersonalWorkload.hasClasses" class="ui-empty-box">
             No timetable records found for workload analysis.
           </div>
 
@@ -1416,472 +1022,10 @@ export default {
         </template>
 
         <!-- ==================== ADMIN: STUDENT DENSITY (US018) ==================== -->
-        <template v-else-if="currentRole === 'Admin' && activeTab === 'student'">
-          <div class="ana-clash-header">
-            <div>
-              <h2 class="ana-section-title">Student Density</h2>
-              <p v-if="studentDensity && !densityLoading && !densityError" class="density-subtitle">
-                {{ studentDensity.sesi }} Sem {{ studentDensity.semester }} · {{ studentDensity.totalStudentRecords }} students
-              </p>
-            </div>
-
-            <!-- Filter Icon Button + Popover (Day & Time Slot Selection) -->
-            <div class="ana-filter-wrap">
-              <button
-                type="button"
-                class="ana-filter-icon-btn"
-                :class="{ active: adminDensityFilterOpen || hasActiveDensityFilter }"
-                :aria-expanded="adminDensityFilterOpen"
-                aria-label="Filter student density by day and time slot"
-                @click="adminDensityFilterOpen = !adminDensityFilterOpen"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                </svg>
-                <span v-if="activeDensityFilterBadge" class="ana-filter-badge-txt">{{ activeDensityFilterBadge }}</span>
-                <span v-if="hasActiveDensityFilter" class="ana-filter-dot" aria-hidden="true"></span>
-              </button>
-
-              <div v-if="adminDensityFilterOpen" class="ana-filter-popover" role="dialog" aria-label="Student Density Filters">
-                <div class="ana-filter-group">
-                  <span class="ana-filter-group-label">Day</span>
-                  <div class="ana-year-pills">
-                    <button
-                      v-for="opt in adminDensityDayOptions"
-                      :key="opt.value"
-                      type="button"
-                      class="ana-year-pill"
-                      :class="{ active: adminDensityDay === opt.value }"
-                      @click="adminDensityDay = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
-                </div>
-
-                <div class="ana-filter-group">
-                  <span class="ana-filter-group-label">Time Slot</span>
-                  <div class="ana-year-pills">
-                    <button
-                      v-for="opt in densitySlotOptions"
-                      :key="opt.value"
-                      type="button"
-                      class="ana-year-pill"
-                      :class="{ active: String(adminDensitySlot) === opt.value }"
-                      @click="adminDensitySlot = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="densityLoading" class="ana-empty-box">
-            Loading student density analysis...
-          </div>
-
-          <div v-else-if="densityError" class="density-error-box">
-            <p class="density-error-text">{{ densityError }}</p>
-            <button type="button" class="density-retry-btn" @click="loadStudentDensity(true)">
-              Try Again
-            </button>
-          </div>
-
-          <div v-else-if="!activeDensity.hasClasses" class="density-empty-state">
-            <div class="ana-metrics ana-metrics-three">
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">0</span>
-                <span class="ana-metric-label">Active Students</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">-</span>
-                <span class="ana-metric-label">Peak Hour</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">-</span>
-                <span class="ana-metric-label">Off-Peak</span>
-              </div>
-            </div>
-            <div class="ana-empty-box">
-              No classes scheduled for the selected day.
-            </div>
-          </div>
-
-          <template v-else>
-            <div class="ana-metrics ana-metrics-three">
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ activeDensity.peakHour }}</span>
-                <span class="ana-metric-label">Peak Hour</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ activeDensity.peakStudents }}</span>
-                <span class="ana-metric-label">Peak Students</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ activeDensity.offPeakHour }}</span>
-                <span class="ana-metric-label">Off-Peak</span>
-              </div>
-            </div>
-
-            <div class="ana-chart-panel">
-              <div class="density-chart-head">
-                <h2 class="ana-section-title">{{ chartTitle }}</h2>
-              </div>
-              <div class="ana-chart-wrap">
-                <div ref="chartBox" :key="currentRole + '-' + activeTab + '-' + adminDensityDay + '-' + adminDensitySlot" class="ana-chart-canvas"></div>
-                <div v-if="!chartReady" class="ana-bars">
-                  <button
-                    v-for="bar in fallbackBars"
-                    :key="bar.key"
-                    type="button"
-                    class="ana-bar-col density-bar-btn"
-                    @click="toggleDensitySlot(bar.key)"
-                  >
-                    <span class="ana-bar-val density-bar-val">{{ bar.value }}</span>
-                    <div class="ana-bar-track">
-                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                    </div>
-                    <span class="ana-bar-label density-bar-label">{{ bar.label }}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="ana-course-list">
-              <article
-                v-for="h in filteredDensitySlots"
-                :key="h.key"
-                class="ana-course-card"
-                :class="{ expanded: selectedDensitySlotKey === h.key }"
-              >
-                <button
-                  type="button"
-                  class="ana-course-head-btn"
-                  :aria-expanded="selectedDensitySlotKey === h.key"
-                  @click="toggleDensitySlot(h.key)"
-                >
-                  <div class="ana-course-info">
-                    <div class="ana-course-code-row">
-                      <span class="ana-course-code density-slot-time">{{ h.time24 }}</span>
-                    </div>
-                    <span class="ana-course-sub">
-                      {{ h.classCount }} active {{ h.classCount === 1 ? 'class' : 'classes' }}
-                    </span>
-                  </div>
-
-                  <div class="ana-course-right">
-                    <span class="ana-course-total">{{ h.students }}</span>
-                    <span class="ana-course-total-lbl">{{ adminDensityDay === 'ALL' ? 'total' : 'students' }}</span>
-                  </div>
-
-                  <svg
-                    class="ana-course-chevron"
-                    :class="{ open: selectedDensitySlotKey === h.key }"
-                    viewBox="0 0 12 8"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                </button>
-
-                <div v-if="selectedDensitySlotKey === h.key" class="ana-sec-panel">
-                  <div v-if="adminDensityDay === 'ALL'" class="density-day-metrics">
-                    <div v-for="b in getSlotDayMetrics(h)" :key="b.day" class="density-day-metric-col">
-                      <span class="density-day-metric-val">{{ b.students }}</span>
-                      <span class="density-day-metric-lbl">{{ b.day }}</span>
-                    </div>
-                  </div>
-
-                  <template v-if="h.classes && h.classes.length">
-                    <div class="ana-sec-panel-head">
-                      <span class="ana-filter-group-label">Active Classes</span>
-                      <span class="ana-filter-group-label">Students</span>
-                    </div>
-
-                    <div class="ana-sec-legend-list">
-                      <div v-for="cls in h.classes" :key="cls.subsec" class="ana-sec-legend-row">
-                        <span class="ana-sec-label">
-                          <strong>{{ cls.code }}</strong>
-                          <span v-if="cls.section" class="ana-sec-lec">Sec {{ cls.section }}</span>
-                        </span>
-                        <span class="ana-sec-count-wrap">
-                          <span class="ana-sec-count">{{ cls.students }}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <p v-else class="ana-empty-box" style="padding: calc(8 * var(--u)) 0;">
-                    No active classes during this time slot.
-                  </p>
-                </div>
-              </article>
-            </div>
-          </template>
-        </template>
+        <student-density-panel v-else-if="currentRole === 'Admin' && activeTab === 'student'"></student-density-panel>
 
         <!-- ==================== ADMIN: COURSE ENROLLMENT (US017) ==================== -->
-        <template v-else-if="currentRole === 'Admin' && activeTab === 'course'">
-          <div class="ana-clash-header">
-            <h2 class="ana-section-title">Course Enrollment</h2>
-
-            <!-- Filter Icon Button + Popover (Student Year & Sort Order) -->
-            <div class="ana-filter-wrap">
-              <button
-                type="button"
-                class="ana-filter-icon-btn"
-                :class="{ active: adminCourseFilterOpen || hasActiveCourseFilter }"
-                :aria-expanded="adminCourseFilterOpen"
-                aria-label="Filter courses by student year and enrollment order"
-                @click="adminCourseFilterOpen = !adminCourseFilterOpen"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                </svg>
-                <span v-if="adminCourseYear !== 'ALL'" class="ana-filter-badge-txt">{{ adminCourseYear }}</span>
-                <span v-if="hasActiveCourseFilter" class="ana-filter-dot" aria-hidden="true"></span>
-              </button>
-
-              <div v-if="adminCourseFilterOpen" class="ana-filter-popover" role="dialog" aria-label="Course Enrollment Filters">
-                <div class="ana-filter-group">
-                  <span class="ana-filter-group-label">Student Year</span>
-                  <div class="ana-year-pills">
-                    <button
-                      v-for="opt in adminCourseYearOptions"
-                      :key="opt.value"
-                      type="button"
-                      class="ana-year-pill"
-                      :class="{ active: adminCourseYear === opt.value }"
-                      @click="adminCourseYear = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
-                </div>
-
-                <div class="ana-filter-group">
-                  <span class="ana-filter-group-label">Order</span>
-                  <div class="ana-year-pills">
-                    <button
-                      type="button"
-                      class="ana-year-pill"
-                      :class="{ active: adminCourseSort === 'desc' }"
-                      @click="adminCourseSort = 'desc'"
-                    >
-                      Highest First
-                    </button>
-                    <button
-                      type="button"
-                      class="ana-year-pill"
-                      :class="{ active: adminCourseSort === 'asc' }"
-                      @click="adminCourseSort = 'asc'"
-                    >
-                      Lowest First
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Quick Search Box -->
-          <div class="lec-search-wrap">
-            <input
-              v-model="adminCourseSearch"
-              type="search"
-              class="lec-search-input"
-              placeholder="Search course code or name..."
-              aria-label="Search course enrollment by code or name"
-            />
-          </div>
-
-          <!-- Loading / Exception Error State -->
-          <div v-if="adminCourseLoading" class="ana-empty-box">
-            Loading course enrollment data...
-          </div>
-
-          <div v-else-if="adminCourseError" class="demo-error-box">
-            {{ adminCourseError }}
-          </div>
-
-          <template v-else>
-            <!-- 3 Live Summary KPI Boxes -->
-            <div class="ana-metrics ana-metrics-three">
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ courseEnrollmentSummary.totalCourses }}</span>
-                <span class="ana-metric-label">Courses</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ courseEnrollmentSummary.avgPerSection }}</span>
-                <span class="ana-metric-label">Avg / Sec</span>
-              </div>
-              <div class="ana-metric-box">
-                <span class="ana-metric-val">{{ courseEnrollmentSummary.lowSectionCount }}</span>
-                <span class="ana-metric-label">Low (&lt;15)</span>
-              </div>
-            </div>
-
-            <!-- Google Charts Horizontal Bar Chart with Top / Lowest Switch -->
-            <div v-if="courseChartItems.length" class="ana-chart-panel">
-              <div class="ana-chart-head">
-                <h3 class="ana-section-title">{{ chartTitle }}</h3>
-                <div class="ana-chart-toggle" role="group" aria-label="Chart enrollment ranking mode">
-                  <button
-                    type="button"
-                    class="ana-chart-toggle-btn"
-                    :class="{ active: adminCourseChartMode === 'top' }"
-                    @click="adminCourseChartMode = 'top'"
-                  >
-                    Top
-                  </button>
-                  <button
-                    type="button"
-                    class="ana-chart-toggle-btn"
-                    :class="{ active: adminCourseChartMode === 'lowest' }"
-                    @click="adminCourseChartMode = 'lowest'"
-                  >
-                    Lowest
-                  </button>
-                </div>
-              </div>
-
-              <div class="ana-legend-inline">
-                <span class="ana-legend-item"><i class="ana-dot" style="background-color: #0077A8;"></i>Normal</span>
-                <span class="ana-legend-item"><i class="ana-dot" style="background-color: #FEB254;"></i>Has Low Sec (&lt;15)</span>
-              </div>
-
-              <div class="ana-chart-wrap ana-course-chart-wrap">
-                <div ref="chartBox" :key="currentRole + '-' + activeTab + '-' + adminCourseYear + '-' + adminCourseChartMode" class="ana-chart-canvas"></div>
-                <div v-if="!chartReady" class="ana-bars">
-                  <div v-for="bar in fallbackBars" :key="bar.label" class="ana-bar-col">
-                    <span class="ana-bar-val">{{ bar.value }}</span>
-                    <div class="ana-bar-track">
-                      <div class="ana-bar-fill" :style="{ height: bar.pct + '%', backgroundColor: bar.color }"></div>
-                    </div>
-                    <span class="ana-bar-label">{{ bar.label }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Ranked Course List with Expandable Section Distribution -->
-            <div v-if="sortedAdminCourses.length" class="ana-course-list">
-              <article
-                v-for="c in sortedAdminCourses"
-                :key="c.code"
-                class="ana-course-card"
-                :class="{ expanded: expandedCourseCode === c.code }"
-              >
-                <button
-                  type="button"
-                  class="ana-course-head-btn"
-                  :aria-expanded="expandedCourseCode === c.code"
-                  @click="expandedCourseCode = (expandedCourseCode === c.code ? null : c.code)"
-                >
-                  <div class="ana-course-info">
-                    <div class="ana-course-code-row">
-                      <span class="ana-course-code">{{ c.code }}</span>
-                      <span class="ana-course-year-tag">{{ c.year }}</span>
-                      <span v-if="c.hasLowSection" class="ana-course-low-tag">
-                        {{ c.lowSectionCount }} Low
-                      </span>
-                    </div>
-                    <span class="ana-course-name">{{ c.name }}</span>
-                    <span class="ana-course-sub">
-                      {{ c.sections }} {{ c.sections === 1 ? 'section' : 'sections' }}
-                    </span>
-                  </div>
-
-                  <div class="ana-course-right">
-                    <span class="ana-course-total">{{ c.students }}</span>
-                    <span class="ana-course-total-lbl">students</span>
-                  </div>
-
-                  <svg
-                    class="ana-course-chevron"
-                    :class="{ open: expandedCourseCode === c.code }"
-                    viewBox="0 0 12 8"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path d="M1.5 1.5L6 6L10.5 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                </button>
-
-                <!-- Section-Level Enrollment Breakdown (Borderless Sortable List) -->
-                <div v-if="expandedCourseCode === c.code" class="ana-sec-panel">
-                  <template v-if="c.sectionList && c.sectionList.length">
-                    <!-- Sortable Section Header -->
-                    <div class="ana-sec-panel-head">
-                      <button
-                        type="button"
-                        class="ana-sec-sort-btn"
-                        :class="{ active: adminSectionSortBy === 'section' }"
-                        @click="setSectionSort('section')"
-                      >
-                        <span>Section</span>
-                        <span v-if="adminSectionSortBy === 'section'" class="ana-sec-sort-arrow">
-                          {{ adminSectionSortDir === 'asc' ? '&#8593;' : '&#8595;' }}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        class="ana-sec-sort-btn"
-                        :class="{ active: adminSectionSortBy === 'students' }"
-                        @click="setSectionSort('students')"
-                      >
-                        <span>Students</span>
-                        <span v-if="adminSectionSortBy === 'students'" class="ana-sec-sort-arrow">
-                          {{ adminSectionSortDir === 'asc' ? '&#8593;' : '&#8595;' }}
-                        </span>
-                      </button>
-                    </div>
-
-                    <!-- Borderless Section List -->
-                    <div class="ana-sec-legend-list">
-                      <div
-                        v-for="sec in sortedSectionsForCourse(c)"
-                        :key="c.code + '-' + sec.sectionNo"
-                        class="ana-sec-legend-row"
-                        :class="{
-                          'ana-sec-legend-high': getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).highest.sectionNo,
-                          'ana-sec-legend-low': getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).lowest.sectionNo
-                        }"
-                      >
-                        <span class="ana-sec-label">
-                          <strong>Sec {{ sec.sectionNo }}</strong>
-                          <span class="ana-sec-lec">{{ sec.lecturer }}</span>
-                        </span>
-                        <span class="ana-sec-count-wrap">
-                          <span
-                            v-if="getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).highest.sectionNo"
-                            class="ana-sec-high-pill"
-                          >High</span>
-                          <span
-                            v-else-if="getSectionExtremes(c).hasRange && sec.sectionNo === getSectionExtremes(c).lowest.sectionNo"
-                            class="ana-sec-low-pill"
-                          >Low</span>
-                          <span class="ana-sec-count">{{ sec.students }}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <p v-else class="ana-empty-box" style="padding: calc(8 * var(--u)) 0;">
-                    No section records found.
-                  </p>
-                </div>
-              </article>
-            </div>
-
-            <div v-else class="ana-empty-box">
-              No courses found for the selected year or search filter.
-            </div>
-          </template>
-        </template>
+        <course-enrollment-panel v-else-if="currentRole === 'Admin' && activeTab === 'course'"></course-enrollment-panel>
 
         <!-- ==================== ADMIN: LECTURER WORKLOAD (US016) ==================== -->
         <template v-else-if="currentRole === 'Admin' && activeTab === 'lecturer'">
@@ -1889,13 +1033,13 @@ export default {
             <h2 class="ana-section-title">Faculty Lecturer Workload</h2>
           </div>
 
-          <div v-if="lecturerWorkloadLoading" class="ana-empty-box">
+          <div v-if="lecturerWorkloadLoading" class="ui-empty-box">
             Loading faculty lecturer workload...
           </div>
 
-          <div v-else-if="lecturerWorkloadError" class="density-error-box">
-            <p class="density-error-text">{{ lecturerWorkloadError }}</p>
-            <button type="button" class="density-retry-btn" @click="loadFacultyLecturerWorkload(true)">
+          <div v-else-if="lecturerWorkloadError" class="ui-error-box">
+            <p class="ui-error-text">{{ lecturerWorkloadError }}</p>
+            <button type="button" class="ui-retry-btn" @click="loadFacultyLecturerWorkload(true)">
               Try Again
             </button>
           </div>
@@ -1942,21 +1086,35 @@ export default {
             </div>
 
             <!-- Search Bar + Filter Icon -->
-            <div class="wl-search-row">
-              <div class="lec-search-wrap wl-search-flex">
+            <div class="ui-search-row">
+              <div class="ui-search-wrap">
                 <input
                   v-model="adminLecturerSearch"
                   type="search"
-                  class="lec-search-input wl-search-input"
-                  placeholder="Search lecturer name or ID ..."
+                  class="ui-search-input"
+                  placeholder="Search lecturer name or ID..."
                   aria-label="Search lecturer workload"
                 />
-              </div>
-
-              <div class="ana-filter-wrap">
                 <button
                   type="button"
-                  class="ana-filter-icon-btn"
+                  class="ui-search-icon-btn"
+                  :aria-label="adminLecturerSearch ? 'Clear search' : 'Search'"
+                  @click="adminLecturerSearch ? (adminLecturerSearch = '') : null"
+                >
+                  <svg v-if="!adminLecturerSearch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.8-3.8" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <div class="ui-filter-wrap">
+                <button
+                  type="button"
+                  class="ui-filter-icon-btn"
                   :class="{ active: adminLecturerFilterOpen || hasActiveLecturerFilter }"
                   :aria-expanded="adminLecturerFilterOpen"
                   aria-label="Filter and sort lecturers"
@@ -1965,19 +1123,19 @@ export default {
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                   </svg>
-                  <span v-if="adminLecturerFilter !== 'all'" class="ana-filter-badge-txt">
+                  <span v-if="adminLecturerFilter !== 'all'" class="ui-filter-badge-txt">
                     {{ adminLecturerFilter === 'active' ? 'Active' : 'Unassigned' }}
                   </span>
-                  <span v-if="hasActiveLecturerFilter" class="ana-filter-dot" aria-hidden="true"></span>
+                  <span v-if="hasActiveLecturerFilter" class="ui-filter-dot" aria-hidden="true"></span>
                 </button>
 
-                <div v-if="adminLecturerFilterOpen" class="ana-filter-popover" role="dialog" aria-label="Lecturer Workload Filters">
-                  <div class="ana-filter-group">
-                    <span class="ana-filter-group-label">Status</span>
-                    <div class="ana-year-pills">
+                <div v-if="adminLecturerFilterOpen" class="ui-filter-popover" role="dialog" aria-label="Lecturer Workload Filters">
+                  <div class="ui-filter-group">
+                    <span class="ui-filter-group-label">Status</span>
+                    <div class="ui-filter-pills">
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerFilter === 'all' }"
                         @click="adminLecturerFilter = 'all'"
                       >
@@ -1985,7 +1143,7 @@ export default {
                       </button>
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerFilter === 'active' }"
                         @click="adminLecturerFilter = 'active'"
                       >
@@ -1993,7 +1151,7 @@ export default {
                       </button>
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerFilter === 'inactive' }"
                         @click="adminLecturerFilter = 'inactive'"
                       >
@@ -2002,12 +1160,12 @@ export default {
                     </div>
                   </div>
 
-                  <div class="ana-filter-group">
-                    <span class="ana-filter-group-label">Sort By</span>
-                    <div class="ana-year-pills">
+                  <div class="ui-filter-group">
+                    <span class="ui-filter-group-label">Sort By</span>
+                    <div class="ui-filter-pills">
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerSort === 'highest' }"
                         @click="adminLecturerSort = 'highest'"
                       >
@@ -2015,7 +1173,7 @@ export default {
                       </button>
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerSort === 'lowest' }"
                         @click="adminLecturerSort = 'lowest'"
                       >
@@ -2023,7 +1181,7 @@ export default {
                       </button>
                       <button
                         type="button"
-                        class="ana-year-pill"
+                        class="ui-filter-pill"
                         :class="{ active: adminLecturerSort === 'consecutive' }"
                         @click="adminLecturerSort = 'consecutive'"
                       >
@@ -2036,7 +1194,7 @@ export default {
             </div>
 
             <!-- Lecturer Workload List (Paginated 10 per page) -->
-            <div v-if="!filteredAdminLecturers.length" class="ana-empty-box">
+            <div v-if="!filteredAdminLecturers.length" class="ui-empty-box">
               No lecturers match your current search or filter.
             </div>
 
@@ -2194,13 +1352,13 @@ export default {
             {{ clashError }} Showing last checked result.
           </p>
 
-          <div v-if="clashLoading && !hasClashReportForRole" class="ana-empty-box">
+          <div v-if="clashLoading && !hasClashReportForRole" class="ui-empty-box">
             Detecting timetable and venue clashes...
           </div>
 
-          <div v-else-if="clashError && !hasClashReportForRole" class="clash-error-box">
-            <p class="clash-error-text">{{ clashError }}</p>
-            <button type="button" class="clash-retry-btn" @click="$emit('refresh-clashes')">
+          <div v-else-if="clashError && !hasClashReportForRole" class="ui-error-box">
+            <p class="ui-error-text">{{ clashError }}</p>
+            <button type="button" class="ui-retry-btn" @click="$emit('refresh-clashes')">
               Try Again
             </button>
           </div>
@@ -2263,7 +1421,7 @@ export default {
             </article>
           </div>
 
-          <div v-else class="ana-empty-box">
+          <div v-else class="ui-empty-box">
             {{ clashEmptyMessage }}
           </div>
         </template>

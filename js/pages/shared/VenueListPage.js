@@ -1,4 +1,5 @@
 import api from "../../services/api.js";
+import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
  * FILE PURPOSE: Shared Venue List Page (Options API for Student, Lecturer, and Admin).
@@ -7,6 +8,7 @@ import api from "../../services/api.js";
  */
 export default {
   name: "VenueListPage",
+  components: { ClassDetailModal },
   data() {
     return {
       activeTab: "list",
@@ -313,14 +315,14 @@ export default {
   },
   // HTML UI OUTPUT: Search bar, Block dropdown pill, and venue cards with Available/Used status pills
   template: `
-    <section class="lec-page">
-      <!-- Venue List & Check Availability Tabs -->
+    <section class="ven-full-page">
+      <!-- Venue List & Check Availability Full-Width Tabs -->
       <template v-if="!selectedVenue">
-        <div class="ven-tabs" role="tablist" aria-label="Venue sections">
+        <div class="ui-tabs" role="tablist" aria-label="Venue sections">
           <button
             type="button"
             role="tab"
-            class="ven-tab-btn"
+            class="ui-tab"
             :class="{ active: activeTab === 'list' }"
             :aria-selected="activeTab === 'list'"
             @click="activeTab = 'list'"
@@ -330,7 +332,7 @@ export default {
           <button
             type="button"
             role="tab"
-            class="ven-tab-btn"
+            class="ui-tab"
             :class="{ active: activeTab === 'availability' }"
             :aria-selected="activeTab === 'availability'"
             @click="activeTab = 'availability'"
@@ -339,68 +341,76 @@ export default {
           </button>
         </div>
 
+        <div class="ven-body-pad">
         <template v-if="activeTab === 'list'">
-          <!-- Search Bar -->
-      <div class="lec-search-wrap">
-        <input
-          v-model="searchQuery"
-          type="search"
-          class="lec-search-input"
-          placeholder="Search here ..."
-          aria-label="Search venue by name, floor, or block"
-        />
-        <button
-          type="button"
-          class="lec-search-icon-btn"
-          :aria-label="searchQuery ? 'Clear search' : 'Search'"
-          @click="searchQuery ? (searchQuery = '') : null"
-        >
-          <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.8-3.8" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
+          <!-- Search Bar + Filter Icon -->
+          <div class="ui-search-row">
+            <div class="ui-search-wrap">
+              <input
+                v-model="searchQuery"
+                type="search"
+                class="ui-search-input"
+                placeholder="Search venue name, code, or block..."
+                aria-label="Search venue by name, floor, or block"
+              />
+              <button
+                type="button"
+                class="ui-search-icon-btn"
+                :aria-label="searchQuery ? 'Clear search' : 'Search'"
+                @click="searchQuery ? (searchQuery = '') : null"
+              >
+                <svg v-if="!searchQuery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.8-3.8" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
 
-      <!-- Block Filter Dropdown & Count -->
-      <div class="lec-filter-row">
-        <div class="lec-filter-wrap">
-          <button
-            type="button"
-            class="lec-filter-pill"
-            aria-haspopup="listbox"
-            :aria-expanded="filterMenuOpen"
-            @click="filterMenuOpen = !filterMenuOpen"
-          >
-            <span>{{ selectedBlockLabel }}</span>
-            <svg :class="{ open: filterMenuOpen }" viewBox="0 0 12 8" fill="none" aria-hidden="true">
-              <path d="M1.5 1.5L6 6L10.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
+            <div class="ui-filter-wrap">
+              <button
+                type="button"
+                class="ui-filter-icon-btn"
+                :class="{ active: filterMenuOpen || selectedBlock !== 'ALL' }"
+                :aria-expanded="filterMenuOpen"
+                aria-label="Filter venues by block"
+                @click="filterMenuOpen = !filterMenuOpen"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                </svg>
+                <span v-if="selectedBlock !== 'ALL'" class="ui-filter-badge-txt">{{ selectedBlockLabel }}</span>
+                <span v-if="selectedBlock !== 'ALL'" class="ui-filter-dot" aria-hidden="true"></span>
+              </button>
 
-          <div v-if="filterMenuOpen" class="lec-filter-menu" role="listbox" aria-label="Filter by block">
-            <button
-              v-for="opt in blockOptions"
-              :key="opt.value"
-              type="button"
-              role="option"
-              class="tt-view-option"
-              :class="{ active: selectedBlock === opt.value }"
-              :aria-selected="selectedBlock === opt.value"
-              @click="selectBlock(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
+              <div v-if="filterMenuOpen" class="ui-filter-popover" role="dialog" aria-label="Filter venues by block">
+                <div class="ui-filter-group">
+                  <span class="ui-filter-group-label">Block</span>
+                  <div class="ui-filter-pills">
+                    <button
+                      v-for="opt in blockOptions"
+                      :key="opt.value"
+                      type="button"
+                      class="ui-filter-pill"
+                      :class="{ active: selectedBlock === opt.value }"
+                      @click="selectBlock(opt.value)"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <span class="lec-count">
-          {{ filteredVenues.length }} {{ filteredVenues.length === 1 ? 'venue' : 'venues' }}
-        </span>
-      </div>
+          <!-- Result Count -->
+          <div class="ui-filter-row" style="justify-content: flex-end;">
+            <span class="lec-count">
+              {{ filteredVenues.length }} {{ filteredVenues.length === 1 ? 'venue' : 'venues' }}
+            </span>
+          </div>
 
       <!-- Venue Cards -->
       <div v-if="filteredVenues.length" class="ven-list">
@@ -576,15 +586,17 @@ export default {
               </article>
             </div>
 
-            <div v-else class="lec-empty">
-              <p>No venues are free for all selected time slots on this day.</p>
+            <div v-else class="ui-empty-box">
+              No venues are free for all selected time slots on this day.
             </div>
           </div>
+        </div>
         </div>
       </template>
 
       <!-- Venue Schedule View (Week View Only) -->
       <template v-else>
+        <div class="ven-body-pad">
         <div class="ven-sched-info ven-sched-card">
           <h2 class="ven-sched-name">{{ selectedVenue.shortName ? (selectedVenue.shortName + ' - ' + selectedVenue.name) : selectedVenue.name }}</h2>
           <div class="ven-meta-list">
@@ -671,23 +683,21 @@ export default {
         </div>
 
         <!-- Class Detail Modal -->
-        <div v-if="selectedVenueEvent" class="notif-modal-backdrop" @click.self="selectedVenueEvent = null">
-          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
-            <div class="notif-modal-head">
-              <h2 class="notif-modal-title">{{ selectedVenueEvent.code }}</h2>
-              <button type="button" class="notif-close-btn" aria-label="Close class details" @click="selectedVenueEvent = null">
-                &times;
-              </button>
-            </div>
-            <div class="ven-list" style="gap: calc(6 * var(--u));">
-              <p class="ven-name">{{ selectedVenueEvent.courseName || selectedVenueEvent.title }}</p>
-              <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Section: {{ selectedVenueEvent.section || '-' }}</p>
-              <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
-              <p v-else-if="selectedVenueEvent.kodPerkara && selectedVenueEvent.catatan && selectedVenueEvent.kodPerkara !== selectedVenueEvent.catatan" class="ven-location">Remarks: {{ selectedVenueEvent.kodPerkara }}</p>
-              <p class="ven-location">Time: {{ selectedVenueEvent.startHour }}:00 - {{ selectedVenueEvent.startHour + selectedVenueEvent.durationHours }}:00</p>
-              <p class="ven-location">Room: {{ selectedVenue.id }}</p>
-            </div>
-          </div>
+        <class-detail-modal
+          :visible="Boolean(selectedVenueEvent)"
+          :title="selectedVenueEvent ? selectedVenueEvent.code : ''"
+          aria-label="Class Details"
+          @close="selectedVenueEvent = null"
+        >
+          <template v-if="selectedVenueEvent">
+            <p class="ven-name">{{ selectedVenueEvent.courseName || selectedVenueEvent.title }}</p>
+            <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Section: {{ selectedVenueEvent.section || '-' }}</p>
+            <p v-if="selectedVenueEvent.type === 'class'" class="ven-location">Lecturer: {{ selectedVenueEvent.lecturer || '-' }}</p>
+            <p v-else-if="selectedVenueEvent.kodPerkara && selectedVenueEvent.catatan && selectedVenueEvent.kodPerkara !== selectedVenueEvent.catatan" class="ven-location">Remarks: {{ selectedVenueEvent.kodPerkara }}</p>
+            <p class="ven-location">Time: {{ selectedVenueEvent.startHour }}:00 - {{ selectedVenueEvent.startHour + selectedVenueEvent.durationHours }}:00</p>
+            <p class="ven-location">Room: {{ selectedVenue.id }}</p>
+          </template>
+        </class-detail-modal>
         </div>
       </template>
     </section>

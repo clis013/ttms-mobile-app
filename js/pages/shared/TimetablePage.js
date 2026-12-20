@@ -1,5 +1,6 @@
 import api from "../../services/api.js";
 import auth from "../../services/auth.js";
+import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
  * TimetablePage.js — FRONTEND VIEW (Options API: Personal & Faculty-Wide Timetables)
@@ -18,6 +19,7 @@ import auth from "../../services/auth.js";
  */
 export default {
   name: "TimetablePage",
+  components: { ClassDetailModal },
   props: {
     currentRole: {
       type: String,
@@ -588,36 +590,31 @@ export default {
         </div>
 
         <!-- Admin Course Block Detail Modal (US005 Alternative Flow 1) -->
-        <div v-if="selectedAdminEvent" class="notif-modal-backdrop" @click.self="selectedAdminEvent = null">
-          <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Course Schedule Details">
-            <div class="notif-modal-head">
-              <div class="adm-modal-title-wrap">
-                <h2 class="notif-modal-title">{{ selectedAdminEvent.code }}</h2>
-                <span v-if="selectedAdminEvent.isElective" class="adm-elective-tag">Elective</span>
-              </div>
-              <button type="button" class="notif-close-btn" aria-label="Close course details" @click="selectedAdminEvent = null">
-                &times;
-              </button>
-            </div>
-            <div class="ven-list" style="gap: calc(6 * var(--u));">
-              <p class="ven-name">{{ displayCourseName(selectedAdminEvent) }}</p>
-              <p class="ven-location">Programme: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || adminYearFilter }}</p>
-              <p class="ven-location">Semester: {{ activeSemLongLabel }}</p>
-              <p class="ven-location">Time: {{ formatSlotTime(selectedAdminEvent) }}</p>
-              <p class="ven-location">Venue: {{ selectedAdminEvent.venue }}</p>
-              <p class="ven-location">Enrolled Students: {{ selectedAdminEvent.studentsCount != null ? selectedAdminEvent.studentsCount : '-' }}</p>
+        <class-detail-modal
+          :visible="Boolean(selectedAdminEvent)"
+          :title="selectedAdminEvent ? selectedAdminEvent.code : ''"
+          :badge="selectedAdminEvent && selectedAdminEvent.isElective ? 'Elective' : ''"
+          aria-label="Course Schedule Details"
+          @close="selectedAdminEvent = null"
+        >
+          <template v-if="selectedAdminEvent">
+            <p class="ven-name">{{ displayCourseName(selectedAdminEvent) }}</p>
+            <p class="ven-location">Programme: {{ selectedAdminCurriculum.code }} • {{ selectedAdminEvent.year || adminYearFilter }}</p>
+            <p class="ven-location">Semester: {{ activeSemLongLabel }}</p>
+            <p class="ven-location">Time: {{ formatSlotTime(selectedAdminEvent) }}</p>
+            <p class="ven-location">Venue: {{ selectedAdminEvent.venue }}</p>
+            <p class="ven-location">Enrolled Students: {{ selectedAdminEvent.studentsCount != null ? selectedAdminEvent.studentsCount : '-' }}</p>
 
-              <div v-if="selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length" class="adm-sec-list">
-                <p class="adm-sec-heading">Sections &amp; Lecturers</p>
-                <div v-for="sec in selectedAdminEvent.sectionDetails" :key="sec.section" class="adm-sec-item">
-                  <span class="adm-sec-main">Sec {{ sec.section }} • {{ sec.lecturer || 'TBA' }}</span>
-                  <span class="adm-sec-meta">{{ sec.venue }} • {{ sec.studentsCount }} students</span>
-                </div>
+            <div v-if="selectedAdminEvent.sectionDetails && selectedAdminEvent.sectionDetails.length" class="adm-sec-list">
+              <p class="adm-sec-heading">Sections &amp; Lecturers</p>
+              <div v-for="sec in selectedAdminEvent.sectionDetails" :key="sec.section" class="adm-sec-item">
+                <span class="adm-sec-main">Sec {{ sec.section }} • {{ sec.lecturer || 'TBA' }}</span>
+                <span class="adm-sec-meta">{{ sec.venue }} • {{ sec.studentsCount }} students</span>
               </div>
-              <p v-else class="ven-location">Sections: {{ selectedAdminEvent.section }} • Lecturer: {{ selectedAdminEvent.lecturer || 'TBA' }}</p>
             </div>
-          </div>
-        </div>
+            <p v-else class="ven-location">Sections: {{ selectedAdminEvent.section }} • Lecturer: {{ selectedAdminEvent.lecturer || 'TBA' }}</p>
+          </template>
+        </class-detail-modal>
       </div>
     </section>
 
@@ -776,24 +773,21 @@ export default {
       </template>
 
       <!-- US003 Alternative Flow 1: Centered Detailed Class Information Modal -->
-      <div v-if="selectedClassEvent" class="notif-modal-backdrop" @click.self="closeClassDetail">
-        <div class="notif-modal-card" role="dialog" aria-modal="true" aria-label="Class Details">
-          <div class="notif-modal-head">
-            <h2 class="notif-modal-title">{{ selectedClassEvent.code }}</h2>
-            <button type="button" class="notif-close-btn" aria-label="Close class details" @click="closeClassDetail">
-              &times;
-            </button>
-          </div>
-          <div class="ven-list" style="gap: calc(6 * var(--u));">
-            <p class="ven-name">{{ displayCourseName(selectedClassEvent) }}</p>
-            <p class="ven-location">Course Code: {{ selectedClassEvent.code }}</p>
-            <p class="ven-location">Section: {{ selectedClassEvent.section }}</p>
-            <p class="ven-location">Lecturer: {{ selectedClassEvent.lecturer || 'Faculty Lecturer' }}</p>
-            <p class="ven-location">Time: {{ formatSlotTime(selectedClassEvent) }}</p>
-            <p class="ven-location">Venue: {{ selectedClassEvent.venue }}</p>
-          </div>
-        </div>
-      </div>
+      <class-detail-modal
+        :visible="Boolean(selectedClassEvent)"
+        :title="selectedClassEvent ? selectedClassEvent.code : ''"
+        aria-label="Class Details"
+        @close="closeClassDetail"
+      >
+        <template v-if="selectedClassEvent">
+          <p class="ven-name">{{ displayCourseName(selectedClassEvent) }}</p>
+          <p class="ven-location">Course Code: {{ selectedClassEvent.code }}</p>
+          <p class="ven-location">Section: {{ selectedClassEvent.section }}</p>
+          <p class="ven-location">Lecturer: {{ selectedClassEvent.lecturer || 'Faculty Lecturer' }}</p>
+          <p class="ven-location">Time: {{ formatSlotTime(selectedClassEvent) }}</p>
+          <p class="ven-location">Venue: {{ selectedClassEvent.venue }}</p>
+        </template>
+      </class-detail-modal>
     </section>
   `
 };
