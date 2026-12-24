@@ -59,13 +59,11 @@ export default {
       secondaryChartReady: false,
       onResize: null,
 
-      // US015: Personal Timetable & Workload Analysis (Student / Lecturer)
       showAssignedSectionsDetail: false,
       personalWorkload: null,
       personalLoading: false,
       personalError: "",
 
-      // US016: Admin Faculty-wide Lecturer Workload
       adminLecturerSearch: "",
       adminLecturerFilter: "all",
       adminLecturerFilterOpen: false,
@@ -105,9 +103,11 @@ export default {
         { id: "clash", label: "Clash" }
       ];
     },
+    // To check that the report exists and belongs to the current role
     hasClashReportForRole() {
       return Boolean(this.clashReport && this.clashReport.role === this.currentRole);
     },
+    // Show a demo message
     clashLastCheckedLabel() {
       if (!this.hasClashReportForRole) return "";
       if (this.clashReport.isDemo || this.clashDemoMode) {
@@ -121,6 +121,7 @@ export default {
         return "";
       }
     },
+    // Pick the clash list
     activeClashes() {
       if (!this.hasClashReportForRole) return [];
       if (this.currentRole === "Lecturer") return this.clashReport.lecturerClashes || [];
@@ -131,12 +132,14 @@ export default {
       }
       return this.clashReport.studentClashes || [];
     },
+    // Show message when there are no clash
     clashEmptyMessage() {
       if (this.currentRole === "Admin") {
         return "No faculty-wide timetable or venue clashes were detected.";
       }
       return "No timetable clashes were detected.";
     },
+    // Find the label for the selected type
     adminClashLabel() {
       for (let i = 0; i < this.adminClashOptions.length; i++) {
         if (this.adminClashOptions[i].value === this.adminClashType) {
@@ -145,6 +148,7 @@ export default {
       }
       return "Student & Time";
     },
+    // Calculate personal workload
     activePersonalWorkload() {
       if (this.personalWorkload) return this.personalWorkload;
       return api.calculatePersonalWorkload([], this.currentRole, { source: "live" });
@@ -175,6 +179,7 @@ export default {
       }
       return bars;
     },
+    // Collect each course hours (donut style)
     personalDonutStyle() {
       const list = (this.activePersonalWorkload && this.activePersonalWorkload.courseBreakdown) || [];
       const segments = [];
@@ -183,6 +188,7 @@ export default {
       }
       return this.buildConicGradientStyle(segments);
     },
+    // Count how many lecturer fall in each hour range
     adminLecturerHistogramBars() {
       const buckets = [
         { key: "0", label: "0h", min: 0, max: 0, count: 0, color: "#94A3B8" },
@@ -264,6 +270,7 @@ export default {
       }
       return list;
     },
+    // Return true if any setting differ from the default
     hasActiveLecturerFilter() {
       return (
         this.adminLecturerFilter !== "all" ||
@@ -271,13 +278,16 @@ export default {
         Boolean(this.adminLecturerRangeFilter)
       );
     },
+    // Divide total number by 10
     adminLecturerTotalPages() {
       return Math.max(1, Math.ceil(this.filteredAdminLecturers.length / this.adminLecturerPageSize));
     },
+    // Display 10 lecturer list for 1 page
     paginatedAdminLecturers() {
       const start = (this.adminLecturerPage - 1) * this.adminLecturerPageSize;
       return this.filteredAdminLecturers.slice(start, start + this.adminLecturerPageSize);
     },
+    // Create range text
     adminLecturerRangeText() {
       const total = this.filteredAdminLecturers.length;
       if (!total) return "0";
@@ -389,17 +399,21 @@ export default {
     }
   },
   methods: {
+    // Open / close clash card
     toggleClash(id) {
       this.expandedClashId = this.expandedClashId === id ? null : id;
     },
+    // Changes the type 
     selectAdminClashType(val) {
       this.adminClashType = val;
       this.adminClashMenuOpen = false;
       this.expandedClashId = null;
     },
+    // Switches tab
     selectTab(tabId) {
       this.activeTab = tabId;
     },
+    // Open the lecturer that you selected to 
     applyPendingLecturerTarget() {
       if (!this.pendingLecturerTarget || !this.adminLecturerWorkload.length) return;
       const list = this.filteredAdminLecturers;
@@ -437,6 +451,7 @@ export default {
       }
       return this.loadPersonalWorkload();
     },
+    // Make a donut using CSS
     buildConicGradientStyle(segments) {
       let total = 0;
       for (let i = 0; i < segments.length; i++) {
@@ -595,6 +610,7 @@ export default {
         this.secondaryChartReady = true;
       });
     },
+    // Draw main chart
     drawActiveChart() {
       const el = this.$refs.chartBox;
       if (!el || this.activeTab === "clash") return;
