@@ -4,14 +4,10 @@ import StudentDensityPanel from "../../components/analysis/StudentDensityPanel.j
 import CourseEnrollmentPanel from "../../components/analysis/CourseEnrollmentPanel.js";
 
 /**
- * AnalysisPage.js — FRONTEND VIEW (Options API: Timetable, Workload & Clash Analysis)
- * -----------------------------------------------------------------------------
- * Role-specific inner tabs:
- *   - Student  : Workload | Clash
- *   - Lecturer : Workload | Clash
- *   - Admin    : Student (StudentDensityPanel) | Course (CourseEnrollmentPanel) | Lecturer | Clash
- * Clash tab is strictly read-only: it displays clashes and suggested solutions
- * that were already detected in advance by clashDetector.js in js/app.js.
+ * AnalysisPage.js main responsibilities
+ * - Display personal workload analysis for students and lecturers.
+   - Display faculty-wide lecturer workload analysis for admin.
+   - Display timetable and venue clash detection results.
  */
 export default {
   name: "AnalysisPage",
@@ -153,6 +149,8 @@ export default {
       if (this.personalWorkload) return this.personalWorkload;
       return api.calculatePersonalWorkload([], this.currentRole, { source: "live" });
     },
+    //makes data for daily workload bar chart
+    //identifies the max hours & calculate the percentage   
     personalDailyBars() {
       const wl = this.activePersonalWorkload;
       if (!wl || !Array.isArray(wl.dailyHours)) return [];
@@ -220,6 +218,13 @@ export default {
       }
       return out;
     },
+
+    /*It supports:
+    1. Searching by lecturer name or ID.
+    2. Filtering active and inactive lecturers.
+    3. Filtering overloaded lecturers.
+    4. Filtering by weekly teaching-hour ranges.
+    5. Sorting by highest hours, lowest hours or consecutive hours.*/
     filteredAdminLecturers() {
       const q = this.adminLecturerSearch.trim().toLowerCase();
       const rangeMap = {
@@ -348,6 +353,14 @@ export default {
       }
     }
   },
+  /*mounted() runs after the component has been inserted into the page.
+  It helps to:
+1. Check the requested tab.
+2. Set the initial active tab.
+3. Load analysis data.
+4. Draw the charts.
+5. Add a window resize listener.
+  */
   mounted() {
     const requestedTab = this.routeParams && this.routeParams.tab;
     let validTab = false;
@@ -368,6 +381,8 @@ export default {
     this.onResize = () => this.drawActiveChart();
     window.addEventListener("resize", this.onResize);
   },
+
+  //Runs when the component is removed frm the page
   unmounted() {
     if (this.onResize) {
       window.removeEventListener("resize", this.onResize);
@@ -412,6 +427,7 @@ export default {
       this.expandedLecturerId = match.id;
       this.pendingLecturerTarget = null;
     },
+    //Determine which data should be retrieved based on the role
     loadAnalysisData() {
       if (this.currentRole === "Admin") {
         if (this.activeTab === "lecturer") {
@@ -441,6 +457,8 @@ export default {
       }
       return { background: `conic-gradient(${stops.join(", ")})` };
     },
+    /* Retrieve students/lecturers personal workload data
+    */
     loadPersonalWorkload() {
       this.personalLoading = true;
       this.personalError = "";
@@ -463,6 +481,8 @@ export default {
           });
         });
     },
+    //Retrieve lecturer wokload info  
+    /*Get lecturer names,IDs,weekly teaching hours,assign course&sec,consecutive teaching hours*/
     loadFacultyLecturerWorkload(forceRefresh) {
       const shouldRefresh = Boolean(forceRefresh);
       if (!shouldRefresh && this.adminLecturerWorkload.length) {
@@ -494,6 +514,7 @@ export default {
           });
         });
     },
+    //This is the small daily teaching-hours chart when admin expands certain lecturer's details
     drawLecturerMiniChart(lec) {
       if (!lec || !lec.isActive || typeof window.google === "undefined" || !window.google.charts) return;
       const elId = "lec-mini-chart-" + lec.id;
@@ -524,10 +545,12 @@ export default {
       if (window.google.visualization && window.google.visualization.ColumnChart) {
         render();
       } else {
+        //use google charts to create the visual charts
         window.google.charts.load("current", { packages: ["corechart"] });
         window.google.charts.setOnLoadCallback(render);
       }
     },
+    //Showing the distribution of cllass/teaching hours by course
     drawSecondaryChart() {
       const container = this.$refs.secondaryChartBox;
       if (!container || this.activeTab !== "workload" || this.currentRole === "Admin") return;
