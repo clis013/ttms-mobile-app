@@ -1076,9 +1076,9 @@ const api = {
     return null;
   },
 
-  
+
   //2. ON-DEMAND / CHAINED DATA BY PARAMETER
-  
+
 
   /*Lecturer's taught subjects & sections for the active semester ->
   ?entity=pensyarah_subjek&no_pekerja={lecturerId}
@@ -1121,9 +1121,9 @@ const api = {
     });
   },
 
-  
+
   //3. LIVE / TIME-SENSITIVE & LOCAL DB DATA
-  
+
 
   /*Personal Timetable (Chained):
   - Student : 1) ?entity=pelajar_subjek&no_matrik={no_matrik} -> 2) ?entity=jadual_subjek per subject+section

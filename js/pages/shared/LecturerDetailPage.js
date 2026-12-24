@@ -2,15 +2,10 @@ import api from "../../services/api.js";
 import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
- * FILE PURPOSE: Shared Lecturer Information & Weekly Schedule Page (Options API — US006).
- * - Shown when tapping any lecturer card in `LecturerListPage`.
- * - Top card displays:
- *     1. Lecturer profile illustration + Name + total subjects/sections/students summary
- *     2. Each Subject & Section taught in the active semester with enrolled Student count
- *        (fetched live from `api.getLecturerSubjects(id)` -> `?entity=pensyarah_subjek`)
- * - Bottom section displays:
- *     • Refined 5-white-strip Mon–Fri Weekly Teaching Schedule (`api.getTimetable("Lecturer", id)`)
- *     • Clickable pastel class blocks opening a centered Class Detail modal
+ * FILE PURPOSE: Shared Lecturer Information & Weekly Schedule Page (US006).
+ * - Open by tapping any lecturer card in Lecturer List.
+ * - Displays lecturer profile picture, name, 
+ * - total subjects/sections/students taught, its personal timetable
  */
 export default {
   name: "LecturerDetailPage",
@@ -40,6 +35,7 @@ export default {
     };
   },
   computed: {
+    // calculate total subjects, sections, and enrolled students
     summaryStats() {
       if (this.taughtSubjects.length) {
         const uniqueCodes = new Set(this.taughtSubjects.map((s) => s.code).filter(Boolean));
@@ -60,14 +56,17 @@ export default {
       };
     }
   },
+  // reload page data to refresh information for next lecturer selected
   watch: {
     "routeParams.lecturerId": "loadLecturerData"
   },
+  // load the personal timetable
   mounted() {
     this.weekDays = api.getCurrentWeekDays();
     this.loadLecturerData();
   },
   methods: {
+    // workload button function 
     openWorkload() {
       this.$emit("navigate", {
         name: "analysis",
@@ -107,6 +106,7 @@ export default {
       }
     },
 
+    // process time block information and tag overlapped class time of each day
     layoutDayLanes(rawList) {
       const list = rawList.slice().sort((a, b) => a.startHour - b.startHour);
       const positioned = [];
@@ -138,6 +138,7 @@ export default {
       return positioned;
     },
 
+    // render personal timetable 
     eventsForDay(dayKey) {
       return this.layoutDayLanes(
         this.scheduleEvents.filter((item) => item.day === dayKey)
@@ -156,12 +157,14 @@ export default {
       return raw;
     },
 
+    // Shorten display word
     displayShortSection(item) {
       const raw = String(item.section || "").trim();
       if (!raw) return "";
       return raw.replace(/^Section\s+/i, "Sec ").replace(/\s*\(.*\)$/, "");
     },
 
+    // limit title line based on class duration(block size)
     courseTitleClampStyle(item) {
       const dur = Number(item.durationHours) || 1;
       const maxLines = dur >= 3 ? 4 : dur >= 2 ? 3 : 1;
@@ -171,6 +174,7 @@ export default {
       };
     },
 
+    // timetable block render
     stripBlockStyle(item) {
       const slotH = 49.8;
       const topUnits = 3.5 + (item.startHour - 8) * slotH;

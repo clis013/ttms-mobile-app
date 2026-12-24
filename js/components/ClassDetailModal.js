@@ -1,8 +1,8 @@
 /**
- * ClassDetailModal.js — Reusable Centered Modal Component (Options API)
+ * ClassDetailModal.js — Reusable Centered Modal Component (Options API).
  * -----------------------------------------------------------------------------
- * Shared across TimetablePage, LecturerDetailPage, StudentListPage, and VenueListPage
- * to display class/slot details with a consistent backdrop, header, and close button.
+ * Shared across TimetablePage, LecturerDetailPage, StudentListPage, and VenueListPage.
+ * to display class/slot details consistently.
  */
 export default {
   name: "ClassDetailModal",
