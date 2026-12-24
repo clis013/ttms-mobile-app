@@ -29,7 +29,8 @@ export default {
       studentDensity: null,
       densityLoading: false,
       densityError: "",
-      chartReady: false
+      chartReady: false,
+      onResize: null
     };
   },
   computed: {
@@ -86,52 +87,67 @@ export default {
         semester: this.studentDensity.semester || ""
       };
     },
-
     densitySlotOptions() {
       const slots = this.activeDensity.slots || [];
-      return [
-        { value: "ALL", label: "All Slots" },
-        ...slots.map((h) => ({ value: String(h.hour), label: h.label }))
-      ];
+      const opts = [{ value: "ALL", label: "All Slots" }];
+      for (let i = 0; i < slots.length; i++) {
+        opts.push({ value: String(slots[i].hour), label: slots[i].label });
+      }
+      return opts;
     },
-
     filteredDensitySlots() {
       const slots = this.activeDensity.slots || [];
       if (this.adminDensitySlot === "ALL") return slots;
-      return slots.filter((h) => String(h.hour) === String(this.adminDensitySlot));
+      const out = [];
+      for (let i = 0; i < slots.length; i++) {
+        if (String(slots[i].hour) === String(this.adminDensitySlot)) {
+          out.push(slots[i]);
+        }
+      }
+      return out;
     },
-
     hasActiveDensityFilter() {
       return this.adminDensityDay !== "ALL" || this.adminDensitySlot !== "ALL";
     },
-
     activeDensityFilterBadge() {
       const parts = [];
       if (this.adminDensityDay !== "ALL") parts.push(this.adminDensityDay);
       if (this.adminDensitySlot !== "ALL") {
-        const match = this.densitySlotOptions.find((o) => o.value === String(this.adminDensitySlot));
-        parts.push(match ? match.label : `${this.adminDensitySlot}:00`);
+        let matchedLabel = `${this.adminDensitySlot}:00`;
+        for (let i = 0; i < this.densitySlotOptions.length; i++) {
+          if (this.densitySlotOptions[i].value === String(this.adminDensitySlot)) {
+            matchedLabel = this.densitySlotOptions[i].label;
+            break;
+          }
+        }
+        parts.push(matchedLabel);
       }
       return parts.join(" · ");
     },
-
     chartTitle() {
       return this.adminDensityDay === "ALL"
         ? "Weekly Students by Hour"
         : `Students on Campus (${this.adminDensityDay})`;
     },
-
     fallbackBars() {
       const slots = this.filteredDensitySlots;
-      const max = Math.max(...slots.map((h) => h.students), 1);
+      let max = 1;
+      for (let i = 0; i < slots.length; i++) {
+        if (slots[i].students > max) max = slots[i].students;
+      }
       const peakCutoff = max * 0.8;
-      return slots.map((h) => ({
-        key: h.key,
-        label: h.label,
-        value: h.students,
-        pct: h.students > 0 ? Math.round((h.students / max) * 100) : 0,
-        color: h.students >= peakCutoff && h.students > 0 ? "#D97706" : "#0077A8"
-      }));
+      const bars = [];
+      for (let i = 0; i < slots.length; i++) {
+        const h = slots[i];
+        bars.push({
+          key: h.key,
+          label: h.label,
+          value: h.students,
+          pct: h.students > 0 ? Math.round((h.students / max) * 100) : 0,
+          color: h.students >= peakCutoff && h.students > 0 ? "#D97706" : "#0077A8"
+        });
+      }
+      return bars;
     }
   },
   watch: {
@@ -146,7 +162,7 @@ export default {
     }
   },
   mounted() {
-    this.loadStudentDensity();
+    this.loadStudentDensity(false);
     this.onResize = () => this.drawChart();
     window.addEventListener("resize", this.onResize);
   },
@@ -159,7 +175,6 @@ export default {
     toggleDensitySlot(slotKey) {
       this.selectedDensitySlotKey = this.selectedDensitySlotKey === slotKey ? null : slotKey;
     },
-
     getSlotDayMetrics(slot) {
       const map = {};
       const raw = (slot && slot.dayBreakdown) || [];
@@ -176,34 +191,55 @@ export default {
         Sun: "#94A3B8"
       };
       const baseDays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-      const metrics = baseDays.map((d) => ({ day: d, students: map[d] || 0, color: dayColors[d] }));
-      if (map.Sat > 0) metrics.push({ day: "Sat", students: map.Sat, color: dayColors.Sat });
-      if (map.Sun > 0) metrics.push({ day: "Sun", students: map.Sun, color: dayColors.Sun });
-      const total = metrics.reduce((sum, m) => sum + m.students, 0);
-      return metrics.map((m) => ({
-        ...m,
-        pct: total > 0 ? Number(((m.students / total) * 100).toFixed(2)) : 0
-      }));
+      const metrics = [];
+      let total = 0;
+      for (let i = 0; i < baseDays.length; i++) {
+        const d = baseDays[i];
+        const students = map[d] || 0;
+        total += students;
+        metrics.push({ day: d, students, color: dayColors[d] });
+      }
+      if (map.Sat > 0) {
+        total += map.Sat;
+        metrics.push({ day: "Sat", students: map.Sat, color: dayColors.Sat });
+      }
+      if (map.Sun > 0) {
+        total += map.Sun;
+        metrics.push({ day: "Sun", students: map.Sun, color: dayColors.Sun });
+      }
+      const out = [];
+      for (let i = 0; i < metrics.length; i++) {
+        const m = metrics[i];
+        out.push({
+          day: m.day,
+          students: m.students,
+          color: m.color,
+          pct: total > 0 ? Number(((m.students / total) * 100).toFixed(2)) : 0
+        });
+      }
+      return out;
     },
-
-    async loadStudentDensity(forceRefresh = false) {
+    loadStudentDensity(forceRefresh) {
+      const shouldRefresh = Boolean(forceRefresh);
       this.densityLoading = true;
       this.densityError = "";
       this.chartReady = false;
-      try {
-        const result = await api.getStudentDensityAnalysis({ forceRefresh });
-        this.studentDensity = result;
-        this.selectedDensitySlotKey = null;
-      } catch (err) {
-        console.log("[US018] Failed to load student density:", err);
-        this.studentDensity = null;
-        this.densityError = "Unable to generate student density analysis, please try again later";
-      } finally {
-        this.densityLoading = false;
-        this.$nextTick(() => this.drawChart());
-      }
+      api
+        .getStudentDensityAnalysis({ forceRefresh: shouldRefresh })
+        .then((result) => {
+          this.studentDensity = result;
+          this.selectedDensitySlotKey = null;
+        })
+        .catch((err) => {
+          console.log("[US018] Failed to load student density:", err);
+          this.studentDensity = null;
+          this.densityError = "Unable to generate student density analysis, please try again later";
+        })
+        .finally(() => {
+          this.densityLoading = false;
+          this.$nextTick(() => this.drawChart());
+        });
     },
-
     drawChart() {
       const el = this.$refs.chartBox;
       if (!el || this.densityLoading || this.densityError || !this.activeDensity.hasClasses) {
@@ -219,19 +255,21 @@ export default {
         requestAnimationFrame(() => {
           const container = this.$refs.chartBox;
           if (!container || this.densityLoading || this.densityError) return;
-
           const bars = this.fallbackBars;
           if (!bars.length) {
             this.chartReady = false;
             return;
           }
-
-          const width = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 320;
+          const width =
+            container.clientWidth ||
+            (container.parentElement && container.parentElement.clientWidth) ||
+            320;
           const height = container.clientHeight || 225;
-
           const rows = [["Label", "Value", { role: "style" }, { role: "annotation" }]];
-          bars.forEach((b) => rows.push([b.label, b.value, b.color, String(b.value)]));
-
+          for (let i = 0; i < bars.length; i++) {
+            const b = bars[i];
+            rows.push([b.label, b.value, b.color, String(b.value)]);
+          }
           const data = window.google.visualization.arrayToDataTable(rows);
           const chart = new window.google.visualization.ColumnChart(container);
           window.google.visualization.events.addListener(chart, "select", () => {

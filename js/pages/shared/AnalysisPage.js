@@ -26,7 +26,9 @@ export default {
     },
     routeParams: {
       type: Object,
-      default: () => ({})
+      default: function () {
+        return {};
+      }
     },
     clashReport: {
       type: Object,
@@ -59,6 +61,7 @@ export default {
         { value: "venue", label: "Space & Time" }
       ],
       secondaryChartReady: false,
+      onResize: null,
 
       // US015: Personal Timetable & Workload Analysis (Student / Lecturer)
       showAssignedSectionsDetail: false,
@@ -66,7 +69,7 @@ export default {
       personalLoading: false,
       personalError: "",
 
-      // US016: Admin Faculty-wide Lecturer Workload live data, histogram, filters, pagination & expanded lecturer
+      // US016: Admin Faculty-wide Lecturer Workload
       adminLecturerSearch: "",
       adminLecturerFilter: "all",
       adminLecturerFilterOpen: false,
@@ -106,11 +109,9 @@ export default {
         { id: "clash", label: "Clash" }
       ];
     },
-
     hasClashReportForRole() {
       return Boolean(this.clashReport && this.clashReport.role === this.currentRole);
     },
-
     clashLastCheckedLabel() {
       if (!this.hasClashReportForRole) return "";
       if (this.clashReport.isDemo || this.clashDemoMode) {
@@ -124,71 +125,66 @@ export default {
         return "";
       }
     },
-
     activeClashes() {
       if (!this.hasClashReportForRole) return [];
-      if (this.currentRole === "Lecturer") {
-        return this.clashReport.lecturerClashes || [];
-      }
+      if (this.currentRole === "Lecturer") return this.clashReport.lecturerClashes || [];
       if (this.currentRole === "Admin") {
-        if (this.adminClashType === "lecturer") {
-          return this.clashReport.lecturerClashes || [];
-        }
-        if (this.adminClashType === "venue") {
-          return this.clashReport.venueClashes || [];
-        }
+        if (this.adminClashType === "lecturer") return this.clashReport.lecturerClashes || [];
+        if (this.adminClashType === "venue") return this.clashReport.venueClashes || [];
         return this.clashReport.studentClashes || [];
       }
       return this.clashReport.studentClashes || [];
     },
-
     clashEmptyMessage() {
       if (this.currentRole === "Admin") {
         return "No faculty-wide timetable or venue clashes were detected.";
       }
       return "No timetable clashes were detected.";
     },
-
     adminClashLabel() {
-      const match = this.adminClashOptions.find((o) => o.value === this.adminClashType);
-      return match ? match.label : "Student & Time";
+      for (let i = 0; i < this.adminClashOptions.length; i++) {
+        if (this.adminClashOptions[i].value === this.adminClashType) {
+          return this.adminClashOptions[i].label;
+        }
+      }
+      return "Student & Time";
     },
-
-    // US015: Active personal workload view model (Mon-Fri, live TTMS only)
     activePersonalWorkload() {
       if (this.personalWorkload) return this.personalWorkload;
       return api.calculatePersonalWorkload([], this.currentRole, { source: "live" });
     },
-
     personalDailyBars() {
       const wl = this.activePersonalWorkload;
       if (!wl || !Array.isArray(wl.dailyHours)) return [];
-      const max = Math.max(...wl.dailyHours.map((d) => d.hours), 1);
-      return wl.dailyHours.map((d) => {
+      let max = 1;
+      for (let i = 0; i < wl.dailyHours.length; i++) {
+        if (wl.dailyHours[i].hours > max) max = wl.dailyHours[i].hours;
+      }
+      const bars = [];
+      for (let i = 0; i < wl.dailyHours.length; i++) {
+        const d = wl.dailyHours[i];
         let color = "#0077A8";
-        if (d.hours === 0) {
-          color = "transparent";
-        } else if (d.isBusiest) {
-          color = "#D97706";
-        } else if (d.isLightest) {
-          color = "#2EB8AC";
-        }
-        return {
+        if (d.hours === 0) color = "transparent";
+        else if (d.isBusiest) color = "#D97706";
+        else if (d.isLightest) color = "#2EB8AC";
+        bars.push({
           key: d.day,
           label: d.day,
           value: d.hours,
           pct: d.hours > 0 ? Math.round((d.hours / max) * 100) : 0,
           color
-        };
-      });
+        });
+      }
+      return bars;
     },
-
     personalDonutStyle() {
       const list = (this.activePersonalWorkload && this.activePersonalWorkload.courseBreakdown) || [];
-      return this.buildConicGradientStyle(list.map((c) => ({ value: c.hours, color: c.color })));
+      const segments = [];
+      for (let i = 0; i < list.length; i++) {
+        segments.push({ value: list[i].hours, color: list[i].color });
+      }
+      return this.buildConicGradientStyle(segments);
     },
-
-    // US016: Admin Lecturer Workload histogram & paginated list
     adminLecturerHistogramBars() {
       const buckets = [
         { key: "0", label: "0h", min: 0, max: 0, count: 0, color: "#94A3B8" },
@@ -198,21 +194,32 @@ export default {
         { key: "13-14", label: "13-14h", min: 13, max: 14, count: 0, color: "#0077A8" },
         { key: "15+", label: "15+h", min: 15, max: 999, count: 0, color: "#D97706" }
       ];
-      this.adminLecturerWorkload.forEach((lec) => {
-        const hrs = Number(lec.weeklyHours) || 0;
-        const hit = buckets.find((b) => hrs >= b.min && hrs <= b.max);
-        if (hit) hit.count += 1;
-      });
-      const max = Math.max(...buckets.map((b) => b.count), 1);
-      return buckets.map((b) => ({
-        key: b.key,
-        label: b.label,
-        value: b.count,
-        pct: b.count > 0 ? Math.round((b.count / max) * 100) : 0,
-        color: this.adminLecturerRangeFilter === b.key ? "#001540" : b.color
-      }));
+      for (let i = 0; i < this.adminLecturerWorkload.length; i++) {
+        const hrs = Number(this.adminLecturerWorkload[i].weeklyHours) || 0;
+        for (let j = 0; j < buckets.length; j++) {
+          if (hrs >= buckets[j].min && hrs <= buckets[j].max) {
+            buckets[j].count += 1;
+            break;
+          }
+        }
+      }
+      let max = 1;
+      for (let i = 0; i < buckets.length; i++) {
+        if (buckets[i].count > max) max = buckets[i].count;
+      }
+      const out = [];
+      for (let i = 0; i < buckets.length; i++) {
+        const b = buckets[i];
+        out.push({
+          key: b.key,
+          label: b.label,
+          value: b.count,
+          pct: b.count > 0 ? Math.round((b.count / max) * 100) : 0,
+          color: this.adminLecturerRangeFilter === b.key ? "#001540" : b.color
+        });
+      }
+      return out;
     },
-
     filteredAdminLecturers() {
       const q = this.adminLecturerSearch.trim().toLowerCase();
       const rangeMap = {
@@ -224,24 +231,25 @@ export default {
         "15+": [15, 999]
       };
       const activeRange = this.adminLecturerRangeFilter ? rangeMap[this.adminLecturerRangeFilter] : null;
+      const list = [];
 
-      let list = this.adminLecturerWorkload.filter((lec) => {
+      for (let i = 0; i < this.adminLecturerWorkload.length; i++) {
+        const lec = this.adminLecturerWorkload[i];
         const matchesQuery =
           !q ||
           lec.name.toLowerCase().includes(q) ||
           String(lec.id || "").toLowerCase().includes(q);
-        if (!matchesQuery) return false;
-        if (this.adminLecturerFilter === "active" && !lec.isActive) return false;
-        if (this.adminLecturerFilter === "inactive" && lec.isActive) return false;
-        if (this.adminLecturerFilter === "overloaded" && lec.workloadCategory !== "Overloaded") return false;
+        if (!matchesQuery) continue;
+        if (this.adminLecturerFilter === "active" && !lec.isActive) continue;
+        if (this.adminLecturerFilter === "inactive" && lec.isActive) continue;
+        if (this.adminLecturerFilter === "overloaded" && lec.workloadCategory !== "Overloaded") continue;
         if (activeRange) {
           const hrs = Number(lec.weeklyHours) || 0;
-          if (hrs < activeRange[0] || hrs > activeRange[1]) return false;
+          if (hrs < activeRange[0] || hrs > activeRange[1]) continue;
         }
-        return true;
-      });
+        list.push(lec);
+      }
 
-      list = [...list];
       if (this.adminLecturerSort === "highest") {
         list.sort((a, b) => b.weeklyHours - a.weeklyHours || b.sectionsCount - a.sectionsCount);
       } else if (this.adminLecturerSort === "lowest") {
@@ -251,7 +259,6 @@ export default {
       }
       return list;
     },
-
     hasActiveLecturerFilter() {
       return (
         this.adminLecturerFilter !== "all" ||
@@ -259,16 +266,13 @@ export default {
         Boolean(this.adminLecturerRangeFilter)
       );
     },
-
     adminLecturerTotalPages() {
       return Math.max(1, Math.ceil(this.filteredAdminLecturers.length / this.adminLecturerPageSize));
     },
-
     paginatedAdminLecturers() {
       const start = (this.adminLecturerPage - 1) * this.adminLecturerPageSize;
       return this.filteredAdminLecturers.slice(start, start + this.adminLecturerPageSize);
     },
-
     adminLecturerRangeText() {
       const total = this.filteredAdminLecturers.length;
       if (!total) return "0";
@@ -276,7 +280,6 @@ export default {
       const end = Math.min(start + this.adminLecturerPageSize - 1, total);
       return `${start}-${end} of ${total}`;
     },
-
     chartTitle() {
       if (this.currentRole === "Student" && this.activeTab === "workload") return "Weekly Class Hours";
       if (this.currentRole === "Lecturer" && this.activeTab === "workload") return "Weekly Teaching Hours";
@@ -289,7 +292,10 @@ export default {
       handler(params) {
         if (params && params.tab === "clash") {
           this.activeTab = "clash";
-          if (params.clashType && ["student", "lecturer", "venue"].includes(params.clashType)) {
+          if (
+            params.clashType &&
+            (params.clashType === "student" || params.clashType === "lecturer" || params.clashType === "venue")
+          ) {
             this.adminClashType = params.clashType;
           }
         } else if (params && params.tab === "lecturer" && this.currentRole === "Admin") {
@@ -317,8 +323,13 @@ export default {
     },
     activeTab(newTab) {
       this.chartReady = false;
-      if (this.currentRole === "Admin" && newTab === "lecturer" && !this.lecturerWorkloadLoading && !this.adminLecturerWorkload.length) {
-        this.loadFacultyLecturerWorkload();
+      if (
+        this.currentRole === "Admin" &&
+        newTab === "lecturer" &&
+        !this.lecturerWorkloadLoading &&
+        !this.adminLecturerWorkload.length
+      ) {
+        this.loadFacultyLecturerWorkload(false);
       }
       this.$nextTick(() => this.drawActiveChart());
     },
@@ -328,17 +339,27 @@ export default {
     adminLecturerSort() { this.adminLecturerPage = 1; },
     expandedLecturerId(newId) {
       if (!newId) return;
-      const lec = (this.adminLecturerWorkload || []).find((l) => l.id === newId);
-      if (lec && lec.isActive) {
-        this.$nextTick(() => this.drawLecturerMiniChart(lec));
+      for (let i = 0; i < this.adminLecturerWorkload.length; i++) {
+        const lec = this.adminLecturerWorkload[i];
+        if (lec.id === newId && lec.isActive) {
+          this.$nextTick(() => this.drawLecturerMiniChart(lec));
+          break;
+        }
       }
     }
   },
   mounted() {
     const requestedTab = this.routeParams && this.routeParams.tab;
-    this.activeTab = (requestedTab && this.tabs.some((t) => t.id === requestedTab))
-      ? requestedTab
-      : this.tabs[0].id;
+    let validTab = false;
+    if (requestedTab) {
+      for (let i = 0; i < this.tabs.length; i++) {
+        if (this.tabs[i].id === requestedTab) {
+          validTab = true;
+          break;
+        }
+      }
+    }
+    this.activeTab = validTab ? requestedTab : this.tabs[0].id;
     this.loadAnalysisData();
     this.$nextTick(() => {
       this.applyPendingLecturerTarget();
@@ -356,7 +377,6 @@ export default {
     toggleClash(id) {
       this.expandedClashId = this.expandedClashId === id ? null : id;
     },
-
     selectAdminClashType(val) {
       this.adminClashType = val;
       this.adminClashMenuOpen = false;
@@ -365,98 +385,115 @@ export default {
     selectTab(tabId) {
       this.activeTab = tabId;
     },
-
     applyPendingLecturerTarget() {
       if (!this.pendingLecturerTarget || !this.adminLecturerWorkload.length) return;
       const list = this.filteredAdminLecturers;
       if (!list.length) return;
       const targetId = this.pendingLecturerTarget.id;
       const targetName = this.pendingLecturerTarget.name.toLowerCase();
-      const match =
-        (targetId && list.find((lec) => String(lec.id) === targetId)) ||
-        (targetName && list.find((lec) => String(lec.name || "").trim().toLowerCase() === targetName)) ||
-        list[0];
-      if (match) {
-        this.expandedLecturerId = match.id;
-        this.pendingLecturerTarget = null;
+      let match = null;
+      if (targetId) {
+        for (let i = 0; i < list.length; i++) {
+          if (String(list[i].id) === targetId) {
+            match = list[i];
+            break;
+          }
+        }
       }
+      if (!match && targetName) {
+        for (let i = 0; i < list.length; i++) {
+          if (String(list[i].name || "").trim().toLowerCase() === targetName) {
+            match = list[i];
+            break;
+          }
+        }
+      }
+      if (!match) match = list[0];
+      this.expandedLecturerId = match.id;
+      this.pendingLecturerTarget = null;
     },
-
-    async loadAnalysisData() {
+    loadAnalysisData() {
       if (this.currentRole === "Admin") {
         if (this.activeTab === "lecturer") {
-          await this.loadFacultyLecturerWorkload();
+          return this.loadFacultyLecturerWorkload(false);
         }
-        return;
+        return null;
       }
-      await this.loadPersonalWorkload();
+      return this.loadPersonalWorkload();
     },
-
     buildConicGradientStyle(segments) {
-      const total = segments.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+      let total = 0;
+      for (let i = 0; i < segments.length; i++) {
+        total += Number(segments[i].value) || 0;
+      }
       if (!total) {
         return { background: "conic-gradient(#E2EEF6 0deg 360deg)" };
       }
       let cursor = 0;
       const stops = [];
-      segments.forEach((seg) => {
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
         const val = Number(seg.value) || 0;
-        if (val <= 0) return;
+        if (val <= 0) continue;
         const start = cursor;
         cursor += (val / total) * 360;
         stops.push(`${seg.color} ${start.toFixed(1)}deg ${cursor.toFixed(1)}deg`);
-      });
+      }
       return { background: `conic-gradient(${stops.join(", ")})` };
     },
-
-    async loadPersonalWorkload() {
+    loadPersonalWorkload() {
       this.personalLoading = true;
       this.personalError = "";
       this.chartReady = false;
       this.secondaryChartReady = false;
-      try {
-        const result = await api.getPersonalWorkloadAnalysis(this.currentRole);
-        this.personalWorkload = result;
-      } catch (err) {
-        this.personalWorkload = null;
-        this.personalError = "Unable to load workload analysis at the moment, please try again later";
-      } finally {
-        this.personalLoading = false;
-        this.$nextTick(() => {
-          this.drawActiveChart();
-          this.drawSecondaryChart();
+      return api
+        .getPersonalWorkloadAnalysis(this.currentRole)
+        .then((result) => {
+          this.personalWorkload = result;
+        })
+        .catch(() => {
+          this.personalWorkload = null;
+          this.personalError = "Unable to load workload analysis at the moment, please try again later";
+        })
+        .finally(() => {
+          this.personalLoading = false;
+          this.$nextTick(() => {
+            this.drawActiveChart();
+            this.drawSecondaryChart();
+          });
         });
-      }
     },
-
-    async loadFacultyLecturerWorkload(forceRefresh = false) {
-      if (!forceRefresh && this.adminLecturerWorkload.length) {
+    loadFacultyLecturerWorkload(forceRefresh) {
+      const shouldRefresh = Boolean(forceRefresh);
+      if (!shouldRefresh && this.adminLecturerWorkload.length) {
         this.$nextTick(() => {
           this.applyPendingLecturerTarget();
           this.drawActiveChart();
         });
-        return;
+        return null;
       }
       this.lecturerWorkloadLoading = true;
       this.lecturerWorkloadError = "";
       this.chartReady = false;
-      try {
-        const result = await api.getFacultyLecturerWorkload({ forceRefresh });
-        if (result && Array.isArray(result.lecturers)) {
-          this.adminLecturerWorkload = result.lecturers;
-          this.lecturerWorkloadSummary = result.summary || this.lecturerWorkloadSummary;
-        }
-      } catch (err) {
-        this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
-      } finally {
-        this.lecturerWorkloadLoading = false;
-        this.$nextTick(() => {
-          this.applyPendingLecturerTarget();
-          this.drawActiveChart();
+      return api
+        .getFacultyLecturerWorkload({ forceRefresh: shouldRefresh })
+        .then((result) => {
+          if (result && Array.isArray(result.lecturers)) {
+            this.adminLecturerWorkload = result.lecturers;
+            this.lecturerWorkloadSummary = result.summary || this.lecturerWorkloadSummary;
+          }
+        })
+        .catch(() => {
+          this.lecturerWorkloadError = "Failed to retrieve lecturer workload data, please try again later";
+        })
+        .finally(() => {
+          this.lecturerWorkloadLoading = false;
+          this.$nextTick(() => {
+            this.applyPendingLecturerTarget();
+            this.drawActiveChart();
+          });
         });
-      }
     },
-
     drawLecturerMiniChart(lec) {
       if (!lec || !lec.isActive || typeof window.google === "undefined" || !window.google.charts) return;
       const elId = "lec-mini-chart-" + lec.id;
@@ -467,9 +504,11 @@ export default {
           const width = box.clientWidth || (box.parentElement && box.parentElement.clientWidth) || 300;
           const height = box.clientHeight || 135;
           const rows = [["Day", "Hours", { role: "style" }, { role: "annotation" }]];
-          (lec.dailyHours || []).forEach((d) => {
+          const days = lec.dailyHours || [];
+          for (let i = 0; i < days.length; i++) {
+            const d = days[i];
             rows.push([d.day, d.hours, "#0077A8", d.hours > 0 ? d.hours + "h" : "0"]);
-          });
+          }
           const data = window.google.visualization.arrayToDataTable(rows);
           const chart = new window.google.visualization.ColumnChart(box);
           chart.draw(data, {
@@ -489,7 +528,6 @@ export default {
         window.google.charts.setOnLoadCallback(render);
       }
     },
-
     drawSecondaryChart() {
       const container = this.$refs.secondaryChartBox;
       if (!container || this.activeTab !== "workload" || this.currentRole === "Admin") return;
@@ -506,10 +544,10 @@ export default {
         const height = box.clientHeight || 190;
         const rows = [["Course", "Hours"]];
         const slices = {};
-        list.forEach((c, idx) => {
-          rows.push([c.code, c.hours]);
-          slices[idx] = { color: c.color };
-        });
+        for (let i = 0; i < list.length; i++) {
+          rows.push([list[i].code, list[i].hours]);
+          slices[i] = { color: list[i].color };
+        }
         const data = window.google.visualization.arrayToDataTable(rows);
         const chart = new window.google.visualization.PieChart(box);
         chart.draw(data, {
@@ -534,7 +572,6 @@ export default {
         this.secondaryChartReady = true;
       });
     },
-
     drawActiveChart() {
       const el = this.$refs.chartBox;
       if (!el || this.activeTab === "clash") return;
@@ -574,15 +611,14 @@ export default {
           vAxis: { minValue: 0 }
         };
 
-        let chart;
-        let data;
-
         if (this.currentRole === "Admin" && this.activeTab === "lecturer") {
           const bars = this.adminLecturerHistogramBars;
           const rows = [["Range", "Lecturers", { role: "style" }]];
-          bars.forEach((b) => rows.push([b.label, b.value, b.color]));
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.ColumnChart(container);
+          for (let i = 0; i < bars.length; i++) {
+            rows.push([bars[i].label, bars[i].value, bars[i].color]);
+          }
+          const data = window.google.visualization.arrayToDataTable(rows);
+          const chart = new window.google.visualization.ColumnChart(container);
           window.google.visualization.events.addListener(chart, "select", () => {
             const selection = chart.getSelection();
             if (selection && selection.length && selection[0].row !== null) {
@@ -600,9 +636,11 @@ export default {
         if (this.currentRole !== "Admin" && this.activeTab === "workload") {
           const bars = this.personalDailyBars;
           const rows = [["Day", "Hours", { role: "style" }]];
-          bars.forEach((b) => rows.push([b.label, b.value, b.color]));
-          data = window.google.visualization.arrayToDataTable(rows);
-          chart = new window.google.visualization.ColumnChart(container);
+          for (let i = 0; i < bars.length; i++) {
+            rows.push([bars[i].label, bars[i].value, bars[i].color]);
+          }
+          const data = window.google.visualization.arrayToDataTable(rows);
+          const chart = new window.google.visualization.ColumnChart(container);
           chart.draw(data, {
             width,
             height,
@@ -610,9 +648,7 @@ export default {
             legend: { position: "none" },
             chartArea: { left: 36, right: 12, top: 14, bottom: 28 },
             bar: { groupWidth: "48%" },
-            hAxis: {
-              textStyle: { color: "#1E293B", fontSize: 11 }
-            },
+            hAxis: { textStyle: { color: "#1E293B", fontSize: 11 } },
             vAxis: {
               minValue: 0,
               baselineColor: "#001540",
@@ -622,7 +658,6 @@ export default {
           });
           this.chartReady = true;
           this.drawSecondaryChart();
-          return;
         }
       });
     }
