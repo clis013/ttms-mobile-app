@@ -31,7 +31,8 @@ export default {
       adminCourseLoading: false,
       adminCourseError: "",
       expandedCourseCode: null,
-      chartReady: false
+      chartReady: false,
+      onResize: null
     };
   },
   computed: {
@@ -47,9 +48,8 @@ export default {
         );
       });
     },
-
     sortedAdminCourses() {
-      const list = [...this.filteredAdminCourses];
+      const list = this.filteredAdminCourses.slice();
       list.sort((a, b) =>
         this.adminCourseSort === "asc"
           ? a.students - b.students || a.code.localeCompare(b.code)
@@ -57,9 +57,8 @@ export default {
       );
       return list;
     },
-
     courseChartItems() {
-      const list = [...this.filteredAdminCourses];
+      const list = this.filteredAdminCourses.slice();
       list.sort((a, b) =>
         this.adminCourseChartMode === "lowest"
           ? a.students - b.students || a.code.localeCompare(b.code)
@@ -67,27 +66,27 @@ export default {
       );
       return list.slice(0, 8);
     },
-
     courseEnrollmentSummary() {
       const list = this.sortedAdminCourses;
-      const totalCourses = list.length;
-      const totalStudents = list.reduce((sum, c) => sum + (Number(c.students) || 0), 0);
-      const totalSections = list.reduce((sum, c) => sum + (Number(c.sections) || 0), 0);
-      const avgPerSection = totalSections > 0 ? Math.round(totalStudents / totalSections) : 0;
-      const lowSectionCount = list.reduce((sum, c) => sum + (Number(c.lowSectionCount) || 0), 0);
+      let totalStudents = 0;
+      let totalSections = 0;
+      let lowSectionCount = 0;
+      for (let i = 0; i < list.length; i++) {
+        totalStudents += Number(list[i].students) || 0;
+        totalSections += Number(list[i].sections) || 0;
+        lowSectionCount += Number(list[i].lowSectionCount) || 0;
+      }
       return {
-        totalCourses,
+        totalCourses: list.length,
         totalStudents,
         totalSections,
-        avgPerSection,
+        avgPerSection: totalSections > 0 ? Math.round(totalStudents / totalSections) : 0,
         lowSectionCount
       };
     },
-
     hasActiveCourseFilter() {
       return this.adminCourseYear !== "ALL" || this.adminCourseSort !== "desc";
     },
-
     chartTitle() {
       const prefix = this.adminCourseChartMode === "lowest" ? "Lowest Enrolled" : "Top Enrolled";
       return this.adminCourseYear === "ALL" ? prefix : `${prefix} (${this.adminCourseYear})`;
@@ -120,26 +119,28 @@ export default {
     }
   },
   methods: {
-    async loadCourseEnrollment() {
+    loadCourseEnrollment() {
       if (this.courses && this.courses.length) {
         this.$nextTick(() => this.drawChart());
         return;
       }
       this.adminCourseLoading = true;
       this.adminCourseError = "";
-      try {
-        const result = await api.getCourseEnrollmentAnalysis();
-        this.courses = (result && result.courses) || [];
-      } catch (err) {
-        console.log("[US017] Failed to load course enrollment:", err);
-        this.courses = [];
-        this.adminCourseError = "Unable to load course enrollment data, please try again later.";
-      } finally {
-        this.adminCourseLoading = false;
-        this.$nextTick(() => this.drawChart());
-      }
+      api
+        .getCourseEnrollmentAnalysis()
+        .then((result) => {
+          this.courses = (result && result.courses) || [];
+        })
+        .catch((err) => {
+          console.log("[US017] Failed to load course enrollment:", err);
+          this.courses = [];
+          this.adminCourseError = "Unable to load course enrollment data, please try again later.";
+        })
+        .finally(() => {
+          this.adminCourseLoading = false;
+          this.$nextTick(() => this.drawChart());
+        });
     },
-
     setSectionSort(field) {
       if (this.adminSectionSortBy === field) {
         this.adminSectionSortDir = this.adminSectionSortDir === "desc" ? "asc" : "desc";
@@ -148,18 +149,18 @@ export default {
         this.adminSectionSortDir = field === "students" ? "desc" : "asc";
       }
     },
-
     sortedSectionsForCourse(course) {
-      const list = [...((course && course.sectionList) || [])];
+      const list = ((course && course.sectionList) || []).slice();
       const by = this.adminSectionSortBy;
       const dir = this.adminSectionSortDir;
       list.sort((a, b) => {
         if (by === "section") {
           const na = Number(a.rawSection);
           const nb = Number(b.rawSection);
-          const cmp = Number.isFinite(na) && Number.isFinite(nb)
-            ? na - nb
-            : String(a.rawSection).localeCompare(String(b.rawSection));
+          const cmp =
+            Number.isFinite(na) && Number.isFinite(nb)
+              ? na - nb
+              : String(a.rawSection).localeCompare(String(b.rawSection));
           return dir === "asc" ? cmp : -cmp;
         }
         const cmp = (Number(a.students) || 0) - (Number(b.students) || 0);
@@ -168,22 +169,21 @@ export default {
       });
       return list;
     },
-
     getSectionHighLowEnroll(course) {
       const list = (course && course.sectionList) || [];
-      if (!list.length) {
-        return { highest: null, lowest: null, hasRange: false };
-      }
+      if (!list.length) return { highest: null, lowest: null, hasRange: false };
       let highest = list[0];
       let lowest = list[0];
       for (let i = 1; i < list.length; i++) {
         if (list[i].students > highest.students) highest = list[i];
         if (list[i].students < lowest.students) lowest = list[i];
       }
-      const hasRange = list.length > 1 && highest.students !== lowest.students;
-      return { highest, lowest, hasRange };
+      return {
+        highest,
+        lowest,
+        hasRange: list.length > 1 && highest.students !== lowest.students
+      };
     },
-
     drawChart() {
       const el = this.$refs.chartBox;
       const items = this.courseChartItems;
@@ -200,20 +200,25 @@ export default {
         requestAnimationFrame(() => {
           const container = this.$refs.chartBox;
           if (!container || this.adminCourseLoading || this.adminCourseError) return;
-
           const currentItems = this.courseChartItems;
           if (!currentItems.length) {
             this.chartReady = false;
             return;
           }
-
-          const width = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 320;
+          const width =
+            container.clientWidth ||
+            (container.parentElement && container.parentElement.clientWidth) ||
+            320;
           const height = container.clientHeight || 240;
           const rows = [["Course", "Students", { role: "style" }, { role: "annotation" }]];
           currentItems.forEach((c) => {
-            rows.push([c.code, c.students, c.hasLowSection ? "#FEB254" : "#0077A8", String(c.students)]);
+            rows.push([
+              c.code,
+              c.students,
+              c.hasLowSection ? "#FEB254" : "#0077A8",
+              String(c.students)
+            ]);
           });
-
           const data = window.google.visualization.arrayToDataTable(rows);
           const chart = new window.google.visualization.BarChart(container);
           chart.draw(data, {
