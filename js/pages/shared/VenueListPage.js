@@ -2,10 +2,11 @@ import api from "../../services/api.js";
 import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
- * FILE PURPOSE: Shared Venue List Page (Options API for Student, Lecturer, and Admin).
+ * FILE PURPOSE: Shared Venue List Page
  * - Opened from the "Venues" quick button on the Home page.
  * - Lets users search rooms, filter by Block (N28 / N28a), and check live Available / Used tags.
  */
+
 export default {
   name: "VenueListPage",
   components: { ClassDetailModal },
@@ -20,12 +21,12 @@ export default {
       availCustomStart: "",
       availCustomEnd: "",
       availDay: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][api.getNow().getDay()] || "thu",
-      availSelectedSlots: [2, 3], // Default: 08:00 AM - 09:50 AM
-      availChecked: false,
+      availSelectedSlots: [2, 3], //default ticked time slot
+      availChecked: false, //True once user clicks "Check Available Venues" (resets to false if filters change)
       availLoading: false,
       availFormOpen: true,
       liveAvailableVenues: [],
-      availDayOptions: [
+      availDayOptions: [//dropdown option for selecting a day
         { key: "mon", label: "Monday" },
         { key: "tue", label: "Tuesday" },
         { key: "wed", label: "Wednesday" },
@@ -79,11 +80,11 @@ export default {
       return match ? match.label : "All Blocks";
     },
 
-    selectedDay() {
+    selectedDay() { //Returns the currently selected day object from weekDays
       return this.weekDays[this.selectedDayIndex] || this.weekDays[0];
     },
 
-    currentWeekRange() {
+    currentWeekRange() { //formats current week range (YYYY-MM-DD ↔ YYYY-MM-DD)
       const now = api.getNow();
       const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
       const saturday = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + 6);
@@ -96,7 +97,7 @@ export default {
       return `${fmt(sunday)} \u2194 ${fmt(saturday)}`;
     },
 
-    weekDays() {
+    weekDays() {//build 7 day objects
       const now = api.getNow();
       const sunday = new Date(
         now.getFullYear(),
@@ -135,12 +136,12 @@ export default {
       return this.selectedVenueEvents.filter((item) => item.day === dayKey);
     },
 
-    availableVenuesForSelection() {
+    availableVenuesForSelection() {//show availability results
       if (!this.availChecked || !this.availSelectedSlots.length) return [];
       return this.liveAvailableVenues;
     },
 
-    // Automatically filters venues in real time by both the selected Block and the search bar text
+    // Automatically filters venues in real time 
     filteredVenues() {
       const q = this.searchQuery.trim().toLowerCase();
       return this.venues.filter((venue) => {
@@ -171,12 +172,7 @@ export default {
     this.availCustomStart = fmt(mon);
     this.availCustomEnd = fmt(fri);
 
-    // CURRENT: Displays sample `venues` with working search, block filter, and Available/Used status tags.
-    // WHAT TO CHANGE (ZhiHui):
-    //   1. Implement `api.getVenues()` using `?entity=ruang&kod_fakulti=FSKSM` + fresh `?entity=jadual_ruang`
-    //      (any `(hari 1..5, masa 2..11)` missing from `jadual_ruang` = Available).
-    //   2. Optionally open a room schedule modal/page when tapping a venue card to display free vs used slots.
-    api.getVenues().then((remote) => {
+    api.getVenues().then((remote) => {//fetch full list of venues from backend
       if (remote) {
         this.venues = remote;
       }
@@ -205,7 +201,7 @@ export default {
       this.availChecked = false;
     },
 
-    async checkVenueAvailability() {
+    async checkVenueAvailability() {// Checks all venues to find rooms free for all selected slots
       if (!this.availSelectedSlots.length) return;
       this.availFormOpen = false;
       this.availLoading = true;
@@ -300,7 +296,7 @@ export default {
       return "Class";
     },
 
-    eventBlockStyle(item) {
+    eventBlockStyle(item) { // Calculate top position, height, and color for each timetable block
       const top = 9 + (item.startHour - 8) * 49.5;
       const height = item.durationHours * 49.5 - 2;
       const colors = {
@@ -315,6 +311,7 @@ export default {
       };
     }
   },
+
   // HTML UI OUTPUT: Search bar, Block dropdown pill, and venue cards with Available/Used status pills
   template: `
     <section class="ven-full-page">
