@@ -1,13 +1,5 @@
 import api from "../../services/api.js";
 
-/**
- * CourseEnrollmentPanel.js — Admin Course Enrollment Analysis (US017)
- * -----------------------------------------------------------------------------
- * Self-contained Options API component rendered inside AnalysisPage's "Course" tab.
- * Fetches live `subjek_seksyen` data via `api.getCourseEnrollmentAnalysis()`,
- * supports Student Year & Order filtering, search, Google Charts BarChart (Top/Lowest),
- * and expandable course cards with a sortable borderless section list.
- */
 export default {
   name: "CourseEnrollmentPanel",
   data() {
@@ -35,7 +27,9 @@ export default {
       onResize: null
     };
   },
+  // Recalculate when these data used had changed
   computed: {
+    // Used to filter courses by year and search
     filteredAdminCourses() {
       const q = this.adminCourseSearch.trim().toLowerCase();
       return (this.courses || []).filter((c) => {
@@ -48,6 +42,7 @@ export default {
         );
       });
     },
+    // Sort the course cards
     sortedAdminCourses() {
       const list = this.filteredAdminCourses.slice();
       list.sort((a, b) =>
@@ -57,6 +52,7 @@ export default {
       );
       return list;
     },
+    // Pick 8 courses to display to the chart
     courseChartItems() {
       const list = this.filteredAdminCourses.slice();
       list.sort((a, b) =>
@@ -66,6 +62,7 @@ export default {
       );
       return list.slice(0, 8);
     },
+    // Calculate totals and average
     courseEnrollmentSummary() {
       const list = this.sortedAdminCourses;
       let totalStudents = 0;
@@ -84,14 +81,18 @@ export default {
         lowSectionCount
       };
     },
+    // Check whether the filter is on
     hasActiveCourseFilter() {
       return this.adminCourseYear !== "ALL" || this.adminCourseSort !== "desc";
     },
+    // Create chart heading
     chartTitle() {
       const prefix = this.adminCourseChartMode === "lowest" ? "Lowest Enrolled" : "Top Enrolled";
       return this.adminCourseYear === "ALL" ? prefix : `${prefix} (${this.adminCourseYear})`;
     }
   },
+  // React to the changes
+  // this.$nextTick() will wait until Vue has updated the screen, then run...
   watch: {
     adminCourseYear() {
       this.expandedCourseCode = null;
@@ -119,6 +120,7 @@ export default {
     }
   },
   methods: {
+    // Fetch data from the server
     loadCourseEnrollment() {
       if (this.courses && this.courses.length) {
         this.$nextTick(() => this.drawChart());
@@ -141,6 +143,7 @@ export default {
           this.$nextTick(() => this.drawChart());
         });
     },
+    // Changes how sections are sorted
     setSectionSort(field) {
       if (this.adminSectionSortBy === field) {
         this.adminSectionSortDir = this.adminSectionSortDir === "desc" ? "asc" : "desc";
@@ -149,6 +152,7 @@ export default {
         this.adminSectionSortDir = field === "students" ? "desc" : "asc";
       }
     },
+    // Returns the sorted sections
     sortedSectionsForCourse(course) {
       const list = ((course && course.sectionList) || []).slice();
       const by = this.adminSectionSortBy;
@@ -169,6 +173,7 @@ export default {
       });
       return list;
     },
+    // Find the highest / smallest sections
     getSectionHighLowEnroll(course) {
       const list = (course && course.sectionList) || [];
       if (!list.length) return { highest: null, lowest: null, hasRange: false };
@@ -184,7 +189,9 @@ export default {
         hasRange: list.length > 1 && highest.students !== lowest.students
       };
     },
+    // Draw bar chart
     drawChart() {
+      // $refs is to access directly the DOM element (based on the reference name)
       const el = this.$refs.chartBox;
       const items = this.courseChartItems;
       if (!el || !items.length || this.adminCourseLoading || this.adminCourseError) {
@@ -233,6 +240,7 @@ export default {
         });
       };
 
+      // Check if the  Google chart library is loaded or not
       if (window.google.visualization && window.google.visualization.BarChart) {
         render();
       } else {
