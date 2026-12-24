@@ -1,17 +1,8 @@
 /**
- * clashDetector.js - Proactive Timetable & Venue Clash Detection Service
- * -----------------------------------------------------------------------------
- * Detects timetable and venue clashes IN ADVANCE (before the user clicks to
- * view the Clash tab) and computes resolution suggestions for all 3 roles:
- *   - Student  : Personal timetable clashes + conflict-free alternative sections
- *   - Lecturer : Personal teaching clashes + alternative time/venue slots,
- *                and room double-bookings for the lecturer's assigned venues
- *   - Admin    : Faculty-wide Student & Time, Lecturer & Time, and Space & Time
- *                clashes + recommended solutions + HomePage Attention & Alerts
- *
- * Results are saved in LocalStorage via storage.js so users can view clashes
- * immediately (read-only). Whenever TTMS timetable or venue data changes
- * (detected via a lightweight signature fingerprint), detection re-runs.
+clashDetector.js - Proactive Timetable & Venue Clash Detection Service
+
+Results are saved in LocalStorage via storage.js so users can view clashes immediately (read-only). 
+Whenever TTMS timetable or venue data changes, detection re-runs.
  */
 import api from "./api.js";
 import auth from "./auth.js";
@@ -854,11 +845,11 @@ const clashDetector = {
       });
       const proposedSections = altSlot.found
         ? assignedCourses.map(function (c) {
-            if (c.label === pair.b.label) {
-              return { code: altSlot.shortLabel, status: "changed" };
-            }
-            return { code: c.label, status: "normal" };
-          })
+          if (c.label === pair.b.label) {
+            return { code: altSlot.shortLabel, status: "changed" };
+          }
+          return { code: c.label, status: "normal" };
+        })
         : [];
 
       clashes.push({
@@ -948,9 +939,9 @@ const clashDetector = {
           ],
           proposedSections: subRoom.found
             ? [
-                { code: keepTarget + " (" + vp.roomCode + ")", status: "normal" },
-                { code: moveTarget + " (" + subRoom.label + ")", status: "changed" }
-              ]
+              { code: keepTarget + " (" + vp.roomCode + ")", status: "normal" },
+              { code: moveTarget + " (" + subRoom.label + ")", status: "changed" }
+            ]
             : []
         });
       }
@@ -1214,11 +1205,11 @@ const clashDetector = {
           });
           const proposedSections = altSlot.found
             ? assignedCourses.map(function (c) {
-                if (c.label === pair.b.label) {
-                  return { code: altSlot.shortLabel, status: "changed" };
-                }
-                return { code: c.label, status: "normal" };
-              })
+              if (c.label === pair.b.label) {
+                return { code: altSlot.shortLabel, status: "changed" };
+              }
+              return { code: c.label, status: "normal" };
+            })
             : [];
 
           lecturerClashes.push({
@@ -1332,9 +1323,9 @@ const clashDetector = {
         ],
         proposedSections: subRoom.found
           ? [
-              { code: rp.a.label + " (" + rp.venue.id + ")", status: "normal" },
-              { code: rp.b.label + " (" + subRoom.label + ")", status: "changed" }
-            ]
+            { code: rp.a.label + " (" + rp.venue.id + ")", status: "normal" },
+            { code: rp.b.label + " (" + subRoom.label + ")", status: "changed" }
+          ]
           : []
       });
     }
@@ -1540,10 +1531,10 @@ const clashDetector = {
         });
         const proposedSections = solutions.length > 0
           ? enrolled.map(function (c) {
-              return c.label === solutions[0].replaceLabel
-                ? { code: solutions[0].withLabel, status: "changed" }
-                : { code: c.label, status: "normal" };
-            })
+            return c.label === solutions[0].replaceLabel
+              ? { code: solutions[0].withLabel, status: "changed" }
+              : { code: c.label, status: "normal" };
+          })
           : [];
 
         studentClashes.push({
@@ -1652,10 +1643,10 @@ const clashDetector = {
           }),
           proposedSections: altSlot.found
             ? assigned.map(function (c) {
-                return c.label === pair.b.label
-                  ? { code: altSlot.shortLabel, status: "changed" }
-                  : { code: c.label, status: "normal" };
-              })
+              return c.label === pair.b.label
+                ? { code: altSlot.shortLabel, status: "changed" }
+                : { code: c.label, status: "normal" };
+            })
             : []
         });
       }
@@ -1712,9 +1703,9 @@ const clashDetector = {
             ],
             proposedSections: subRoom.found
               ? [
-                  { code: keepTarget + " (" + roomCode + ")", status: "normal" },
-                  { code: moveTarget + " (" + subRoom.label + ")", status: "changed" }
-                ]
+                { code: keepTarget + " (" + roomCode + ")", status: "normal" },
+                { code: moveTarget + " (" + subRoom.label + ")", status: "changed" }
+              ]
               : []
           });
         }
@@ -1782,10 +1773,10 @@ const clashDetector = {
         }),
         proposedSections: solutions.length > 0
           ? enrolledCourses.map(function (c) {
-              return c.label === solutions[0].replaceLabel
-                ? { code: solutions[0].withLabel, status: "changed" }
-                : { code: c.label, status: "normal" };
-            })
+            return c.label === solutions[0].replaceLabel
+              ? { code: solutions[0].withLabel, status: "changed" }
+              : { code: c.label, status: "normal" };
+          })
           : []
       });
     }
@@ -1833,10 +1824,10 @@ const clashDetector = {
         }),
         proposedSections: altSlot.found
           ? assignedCourses.map(function (c) {
-              return c.label === pair.b.label
-                ? { code: altSlot.shortLabel, status: "changed" }
-                : { code: c.label, status: "normal" };
-            })
+            return c.label === pair.b.label
+              ? { code: altSlot.shortLabel, status: "changed" }
+              : { code: c.label, status: "normal" };
+          })
           : []
       });
     }
@@ -1889,9 +1880,9 @@ const clashDetector = {
           ],
           proposedSections: subRoom.found
             ? [
-                { code: rp.a.label + " (" + venue.id + ")", status: "normal" },
-                { code: rp.b.label + " (" + subRoom.label + ")", status: "changed" }
-              ]
+              { code: rp.a.label + " (" + venue.id + ")", status: "normal" },
+              { code: rp.b.label + " (" + subRoom.label + ")", status: "changed" }
+            ]
             : []
         });
       }
