@@ -1,10 +1,10 @@
 /**
- * FILE PURPOSE: Browser LocalStorage Helper (Frontend Data Persistence).
- * - Initializes the global `window.TTMS` namespace so all scripts work via file:// and http://.
- * - Saves and reads JSON values in browser localStorage (used for login sessions and cached API data).
- */
+Responsible for saving, retrieving and deleting data in the browser's localStorage
+for login sessions and cache API data
+*/
+
 const storage = {
-  // Read a saved value from localStorage and convert it from JSON string back to JS object
+  //retrieve data method: read a saved value from localStorage and convert it from JSON string back to JS object
   get(key, fallback = null) {
     try {
       const raw = localStorage.getItem(key);
@@ -14,12 +14,12 @@ const storage = {
     }
   },
 
-  // Convert a JS object/value to JSON string and save it in localStorage
+  //save data method: convert a JS object/value to JSON string and save it in localStorage
   set(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, JSON.stringify(value)); //save the string in the browser
   },
 
-  // Delete a saved key from localStorage (e.g. on logout)
+  //delete data method: delete a saved key from localStorage (e.g. on logout)
   remove(key) {
     localStorage.removeItem(key);
   }

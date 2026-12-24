@@ -178,22 +178,7 @@ export default {
       });
     },
 
-    // Navigates to sub-pages like "timetable", or shows a friendly notice if placeholder
-    handleMenuClick(item) {
-      if (item.route) {
-        this.noticeMessage = "";
-        this.$emit("navigate", { name: item.route });
-        return;
-      }
-      this.noticeMessage = `${item.label} page is not built yet.`;
-    },
-
-    // Shortcut from Student's programme badge to the full Curriculum page
-    openCurriculum() {
-      this.$emit("navigate", { name: "curriculum" });
-    },
-
-    // Tells the root app (app.js) to clear session and return to LoginPage
+    //Tells the root app (app.js) to clear session and return to LoginPage
     logout() {
       this.$emit("logout");
     }
@@ -231,7 +216,7 @@ export default {
         <template v-if="currentRole === 'Student'">
           <section>
             <h2 class="prof-section-heading">Curriculum</h2>
-            <button type="button" class="prof-curr-block" @click="openCurriculum">
+            <button type="button" class="prof-curr-block">
               <span class="prof-curr-code">{{ activeProfile.programCode }}</span>
               <span class="prof-curr-name">{{ activeProfile.programName }}</span>
             </button>
@@ -310,7 +295,6 @@ export default {
               :key="item.id"
               type="button"
               class="prof-menu-item"
-              @click="handleMenuClick(item)"
             >
               <span>{{ item.label }}</span>
               <svg class="prof-menu-chevron" viewBox="0 0 9 15" fill="none" aria-hidden="true">
@@ -329,7 +313,6 @@ export default {
               :key="item.id"
               type="button"
               class="prof-menu-item"
-              @click="handleMenuClick(item)"
             >
               <span>{{ item.label }}</span>
               <svg class="prof-menu-chevron" viewBox="0 0 9 15" fill="none" aria-hidden="true">
@@ -338,8 +321,6 @@ export default {
             </button>
           </div>
         </section>
-
-        <p v-if="noticeMessage" class="prof-notice">{{ noticeMessage }}</p>
 
         <button type="button" class="prof-logout-btn" @click="logout">
           Log Out

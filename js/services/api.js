@@ -1,57 +1,66 @@
-/**
- * Centralized AJAX (JSON) Data Service for UTM TTMS + Local DB.
- *
- * CURRENT STATE:
- *   - `getActiveSessionSemester()` and `fetchLiveLecturerExample()` are ALREADY WORKING live!
- *   - All other `get*` methods below currently return `null` so pages display fallback sample UI.
- *
- * WHAT YOU SHOULD CHANGE TO CONNECT YOUR MODULE:
- *   1. Set `baseUrl` below to `"http://web.fc.utm.my/ttms/web_man_webservice_json.cgi"`
- *      (or set `localDbUrl` for Exam Timetable / Announcements / Faculty Events).
- *   2. Inside ONLY the `get*` method assigned to you in README.md, remove `return null;`
- *      and implement it using `this.getActiveSessionSemester()`, `this.getJson()`,
- *      `this.cachedFetch()` (or `this.postJson()` for Local DB), and `this.parseJsonField()`.
- *   3. Protected entities (`pensyarah`, `pelajar`, `subjek_pelajar`) must include
- *      `session_id: auth.getSession().adminSessionId`.
- */
+/*api.js - TTMS API Client, Cache & Analytics Aggregator
+Connects to UTM FSKSM TTMS JSON Web Service (web_man_webservice_json.cgi & auth-admin.php).
+
+INDEX BY MODULE:
+1. Core HTTP, Auth & Cache (All Modules)
+   - onDataUpdated, offDataUpdated, emitDataUpdated (app.js)
+   - getJson, getAdminSession, refreshAdminSession (auth.js, clashDetector.js)
+   - cachedFetch, clearCache (auth.js, clashDetector.js)
+2. Date, Slot & Session Helpers (All Modules)
+   - parseJsonField, mapTtmsSlotToHour, mapTtmsDayToKey, mergeConsecutiveSlots
+   - getActiveSessionSemester (TimetablePage.js, clashDetector.js)
+3. Timetables & Curriculums (HomePage.js, TimetablePage.js, LecturerDetailPage.js, StudentListPage.js)
+   - getCurriculums, getCurriculumWeeklyTimetable (Admin Faculty Timetable)
+   - getTimetable (Student, Lecturer & Admin Personal Timetable)
+4. Directory & Profile (LecturerListPage.js, LecturerDetailPage.js, StudentListPage.js, ProfileSettingPage.js)
+   - getLecturers, getLecturerSubjects, getStudents, getProfile
+5. Venues & Alerts (VenueListPage.js, HomePage.js, clashDetector.js)
+   - getVenues, getVenueSchedule, getAdminAlerts
+6. Analytics & Workload (AnalysisPage.js, CourseEnrollmentPanel.js, StudentDensityPanel.js)
+   - getPersonalWorkloadAnalysis, calculatePersonalWorkload (US015 Personal Workload)
+   - getFacultyLecturerWorkload (US016 Admin Lecturer Workload)
+   - getCourseEnrollmentAnalysis (US017 Admin Course Enrollment)
+   - getStudentDensityAnalysis, calculateStudentDensity (US018 Admin Student Density)*/
+
 import storage from "./storage.js";
 import auth from "./auth.js";
 
 const api = {
-  // TODO (TEAMMATE): Set TTMS CGI URL (or your backend proxy URL) when connecting live data:
-  // Example: "http://web.fc.utm.my/ttms/web_man_webservice_json.cgi"
+  //Base URL for standard TTMS JSON API requests.
   baseUrl: "http://web.fc.utm.my/ttms/web_man_webservice_json.cgi",
 
-  // Real UTM TTMS CGI URL used by the working reference example (MoreDemoPage.js).
-  // Once `baseUrl` above is filled in, your other pages will also use live data.
+  //Real UTM TTMS CGI URL used by the working reference example (MoreDemoPage.js).
+  //Once `baseUrl` above is filled in, your other pages will also use live data.
   liveDemoUrl: "http://web.fc.utm.my/ttms/web_man_webservice_json.cgi",
 
-  // TODO (TEAMMATE): Set Admin elevation endpoint for protected entities (pensyarah, pelajar, subjek_pelajar):
-  // Example: "http://web.fc.utm.my/ttms/auth-admin.php"
+  //Optional Admin session-elevation endpoint; falls back to liveAdminAuthUrl when empty.
   adminAuthUrl: "",
 
-  // Real UTM TTMS Admin elevation URL used by auth.login() Step 2
+  //Real UTM TTMS Admin elevation URL used by auth.login() Step 2
   liveAdminAuthUrl: "http://web.fc.utm.my/ttms/auth-admin.php",
 
-  // TODO (TEAMMATE): Set your Local DB API URL for Exam Timetable, Events, and Announcements:
+  //Optional URL: Set your Local DB API URL for Exam Timetable, Events, and Announcements:
   localDbUrl: "",
 
-  // In-memory cache + in-flight request deduplication for fetch-once data
+  //In-memory cache + in-flight request deduplication for fetch-once data
   _cache: {},
   _pending: {},
   _dataListeners: [],
 
-  // Subscribe to timetable/venue updates so proactive clash detection re-runs automatically
+  /*Subscribe to timetable/venue updates so proactive clash detection re-runs automatically
+  Used in: app.js (Core Controller - Clash auto-refresh)*/
   onDataUpdated(listener) {
     if (typeof listener === "function" && !this._dataListeners.includes(listener)) {
       this._dataListeners.push(listener);
     }
   },
 
+  /*Used in: app.js (Core Controller - cleanup)*/
   offDataUpdated(listener) {
     this._dataListeners = this._dataListeners.filter((fn) => fn !== listener);
   },
 
+  /*Used in: api.js (internal - notifies app.js on fresh TTMS data)*/
   emitDataUpdated(source) {
     for (let i = 0; i < this._dataListeners.length; i++) {
       try {
@@ -62,13 +71,11 @@ const api = {
     }
   },
 
-  // TEMPORARY TEST DATE OVERRIDE ("YYYY-MM-DD"): set to null to use real system date
+  //TEMPORARY TEST DATE OVERRIDE ("YYYY-MM-DD"): set to null to use real system date
   testDateOverride: "2026-12-17",
 
-  /**
-   * Returns the current Date for the app. When `testDateOverride` is set (e.g. "2026-12-17"),
-   * pins the calendar date to 17 Dec 2026 (Thursday) while preserving live local clock time.
-   */
+  /*Returns the current Date for the app. When `testDateOverride` is set (e.g. "2026-12-17"),
+  pins the calendar date to 17 Dec 2026 (Thursday) while preserving live local clock time.*/
   getNow(referenceTick = Date.now()) {
     const live = new Date(referenceTick);
     if (!this.testDateOverride) return live;
@@ -84,13 +91,11 @@ const api = {
     );
   },
 
-  /**
-   * Returns the Mon-Fri week array containing `getNow()`:
-   * [{ key, short, dateNum, fullLabel, isToday }, ...]
-   */
+  /*Returns the Mon-Fri week array containing `getNow()`:
+  [{ key, short, dateNum, fullLabel, isToday }, ...]*/
   getCurrentWeekDays(referenceTick = Date.now()) {
     const now = this.getNow(referenceTick);
-    const jsDay = now.getDay(); // 0=Sun .. 6=Sat
+    const jsDay = now.getDay(); //0=Sun .. 6=Sat
     const diffToMon = jsDay === 0 ? 1 : 1 - jsDay;
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
     const keys = ["mon", "tue", "wed", "thu", "fri"];
@@ -123,6 +128,10 @@ const api = {
     return jsDay >= 1 && jsDay <= 5 ? jsDay - 1 : 0;
   },
 
+  /*Sends a GET request to a TTMS JSON endpoint and returns the parsed response.
+  `params` become URL query parameters; `overrideBaseUrl` allows a different API host.
+  Used in: auth.js, clashDetector.js, api.js (All Modules)*/
+
   async getJson(endpoint = "", params = {}, overrideBaseUrl = null) {
     const root = overrideBaseUrl !== null ? overrideBaseUrl : this.baseUrl;
     const query = new URLSearchParams(params).toString();
@@ -152,11 +161,10 @@ const api = {
     return json;
   },
 
-  /**
-   * Step 2 Auth Elevation:
-   * Calls `auth-admin.php?session_id={normalSessionId}` and returns the elevated
-   * `adminSessionId` string (handles JSON array, JSON object, or plain-text responses).
-   */
+  /*Step 2 Auth Elevation:
+  Calls `auth-admin.php?session_id={normalSessionId}` and returns the elevated
+  `adminSessionId` string (handles JSON array, JSON object, or plain-text responses).
+  Used in: auth.js, api.js (Authentication & Protected Endpoints)*/
   async getAdminSession(normalSessionId) {
     const adminUrl = this.adminAuthUrl || this.liveAdminAuthUrl;
     if (!adminUrl || !normalSessionId) return "";
@@ -178,17 +186,16 @@ const api = {
       const elevated = row && (row.session_id || row.admin_session_id || row.sessionId);
       if (elevated) return String(elevated).trim();
     } catch (e) {
-      // Response may be a plain-text session_id string
+      //Response may be a plain-text session_id string
     }
     return rawText;
   },
 
-  /**
-   * Ensures a valid elevated `adminSessionId` exists for protected TTMS entities
-   * (`pensyarah`, `pelajar`, `subjek_pelajar`). If the stored `adminSessionId` expired
-   * on the TTMS server (causing an empty response), automatically re-authenticates via
-   * the TTMS service account and updates `localStorage` seamlessly.
-   */
+  /*Ensures a valid elevated `adminSessionId` exists for protected TTMS entities
+  (`pensyarah`, `pelajar`, `subjek_pelajar`). If the stored `adminSessionId` expired
+  on the TTMS server (causing an empty response), automatically re-authenticates via
+  the TTMS service account and updates `localStorage` seamlessly.
+  Used in: api.js (internal - re-elevates expired admin session)*/
   async refreshAdminSession() {
     const rootUrl = this.baseUrl || this.liveDemoUrl;
     if (!rootUrl) return "";
@@ -217,12 +224,11 @@ const api = {
     return "";
   },
 
-  /**
-   * REUSABLE FETCH-ONCE HELPER FOR TEAMMATES:
-   * Fetch once & cache in memory (and optionally localStorage via storage.js).
-   * Also deduplicates concurrent calls with the same `cacheKey` so `fetch()`
-   * only runs once even if multiple components ask at the exact same time.
-   */
+  /*Reusable fetch once
+  Fetch once & cache in memory (and optionally localStorage via storage.js).
+  Also deduplicates concurrent calls with the same `cacheKey` so `fetch()`
+  only runs once even if multiple components ask at the exact same time.
+  Used in: clashDetector.js, api.js (All Data & Analysis Modules)*/
   async cachedFetch(cacheKey, fetcher, { persist = false, forceRefresh = false } = {}) {
     if (!forceRefresh && this._cache[cacheKey] !== undefined) {
       console.log("[TTMS Cache] HIT (memory):", cacheKey);
@@ -261,16 +267,16 @@ const api = {
     return promise;
   },
 
+  /*Used in: auth.js (Authentication - Logout)*/
   clearCache() {
     this._cache = {};
     this._pending = {};
   },
 
-  /**
-   * REUSABLE JSON HELPER FOR TEAMMATES (Topic 8):
-   * Safely parses raw JSON strings returned by TTMS (such as `jsonstr_dtseq`
-   * inside `stat_students_dayhours` and `stat_lecturers_dayhours`).
-   */
+  /*Reusable JSON helper
+  Safely parses raw JSON strings returned by TTMS (such as `jsonstr_dtseq`
+  inside `stat_students_dayhours` and `stat_lecturers_dayhours`).
+  Used in: clashDetector.js, api.js (Clash Detection & Analysis Modules)*/
   parseJsonField(rawText, fallback = []) {
     if (!rawText) return fallback;
     if (typeof rawText !== "string") return rawText;
@@ -282,20 +288,18 @@ const api = {
     }
   },
 
-  /**
-   * REUSABLE HELPER FOR TEAMMATES:
-   * Convert TTMS `masa` number (1=7am, 2=8am, ..., 12=6pm) to 24-hour number (7..18).
-   */
+  /*Reusable helper
+  Convert TTMS `masa` number (1=7am, 2=8am, ..., 12=6pm) to 24-hour number (7..18).
+  Used in: HomePage.js, clashDetector.js, api.js (Timetable, Clash & Analysis)*/
   mapTtmsSlotToHour(masa) {
     const num = Number(masa);
     return Number.isFinite(num) ? num + 6 : 8;
   },
 
-  /**
-   * REUSABLE HELPER FOR TEAMMATES:
-   * Convert TTMS `hari` number (from AGENTS.md: 1=Sun, 2=Mon, 3=Tue, 4=Wed, 5=Thu, 6=Fri, 7=Sat)
-   * into the lowercase day key used by our timetable grid components.
-   */
+  /*REUSABLE HELPER FOR TEAMMATES:
+  Convert TTMS `hari` number (from AGENTS.md: 1=Sun, 2=Mon, 3=Tue, 4=Wed, 5=Thu, 6=Fri, 7=Sat)
+  into the lowercase day key used by our timetable grid components.
+  Used in: HomePage.js, api.js (Home & Timetable Modules)*/
   mapTtmsDayToKey(hari) {
     const map = {
       1: "sun",
@@ -309,12 +313,11 @@ const api = {
     return map[Number(hari)] || "mon";
   },
 
-  /**
-   * REUSABLE HELPER FOR TEAMMATES:
-   * TTMS `jadual_subjek` returns one row per 1-hour slot.
-   * This helper merges consecutive hours of the same class (same day, code, section, venue)
-   * into a single taller timetable block (e.g., 8:00-10:00 -> durationHours: 2).
-   */
+  /*REUSABLE HELPER FOR TEAMMATES:
+  TTMS `jadual_subjek` returns one row per 1-hour slot.
+  This helper merges consecutive hours of the same class (same day, code, section, venue)
+  into a single taller timetable block (e.g., 8:00-10:00 -> durationHours: 2).
+  Used in: api.js (internal - Timetable & Venue Schedule)*/
   mergeConsecutiveSlots(slots) {
     if (!Array.isArray(slots)) return [];
     const dayOrder = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
@@ -348,15 +351,12 @@ const api = {
     return merged;
   },
 
-  // =========================================================================
-  // 1. SHARED / FETCH-ONCE DATA (Cached & Reused Across Multiple Pages)
-  // =========================================================================
+  //1. SHARED / FETCH-ONCE DATA (Cached & Reused Across Multiple Pages)
 
-  /**
-   * Active semester info -> ?entity=sesisemester (FETCHED ONCE & CACHED IN MEMORY + LOCALSTORAGE)
-   * Reused across pages/searches so `sesisemester` is never fetched repeatedly.
-   * Returns: { sesi: "2026/2027", semester: "1", tarikh_mula, tarikh_tamat }
-   */
+  /*Active semester info -> ?entity=sesisemester (FETCHED ONCE & CACHED IN MEMORY + LOCALSTORAGE)
+  Reused across pages/searches so `sesisemester` is never fetched repeatedly.
+  Returns: { sesi: "2026/2027", semester: "1", tarikh_mula, tarikh_tamat }
+  Used in: TimetablePage.js, clashDetector.js, api.js (All Modules)*/
   async getActiveSessionSemester(options = {}) {
     const allowLive = Boolean(options.allowLiveDemo);
     if (!this.baseUrl && !allowLive) return null;
@@ -394,15 +394,13 @@ const api = {
     }, { persist: true, ...options });
   },
 
-  /**
-   * Curriculum / Programme (`kod_kursus`) list:
-   *  - When `cohort` is provided -> calls `?entity=kurikulum&cohort=yyyy/yyyy` directly.
-   *  - When `cohort` is omitted  -> builds the active faculty `kod_kursus` list from
-   *    `?entity=stat_students_dayhours` enriched with `?entity=kurikulum&cohort=2017/2018`
-   *    so Admin Timetable (US005) shows real active programmes with student counts and years.
-   *    (Note: `?entity=kurikulum` without `cohort` only returns `[{ sesi_masuk }]` on TTMS.)
-   * Returned shape: [{ code, name, id_kurikulum, studentCount, years, intake, source }]
-   */
+  /*Curriculum / Programme (`kod_kursus`) list:
+  - When `cohort` is provided -> calls `?entity=kurikulum&cohort=yyyy/yyyy` directly.
+  - When `cohort` is omitted  -> builds the active faculty `kod_kursus` list from
+  `?entity=stat_students_dayhours` enriched with `?entity=kurikulum&cohort=2017/2018`
+  so Admin Timetable (US005) shows real active programmes with student counts and years.
+  (Note: `?entity=kurikulum` without `cohort` only returns `[{ sesi_masuk }]` on TTMS.)
+  Returned shape: [{ code, name, id_kurikulum, studentCount, years, intake, source }]*/
   _programmeMetaMap: {
     SECBH: {
       kod_kurikulum: "SCSB",
@@ -446,6 +444,7 @@ const api = {
     }
   },
 
+  /*Used in: api.js (internal - Curriculum Timetable)*/
   _normalizeCourseCode(code) {
     const clean = String(code || "").trim().toUpperCase();
     if (clean.startsWith("SCS")) {
@@ -454,6 +453,7 @@ const api = {
     return clean;
   },
 
+  /*Used in: HomePage.js, TimetablePage.js, StudentListPage.js (Timetable & Directory)*/
   async getCurriculums(cohort = "", options = {}) {
     if (!this.baseUrl) return null;
 
@@ -545,10 +545,9 @@ const api = {
     });
   },
 
-  /**
-   * Builds a normalized course -> { year, semester, isElective, nama_subjek } lookup
-   * from `?entity=kurikulum_subjek` and `?entity=kurikulum_subjek_elektif`.
-   */
+  /*Builds a normalized course -> { year, semester, isElective, nama_subjek } lookup
+  from `?entity=kurikulum_subjek` and `?entity=kurikulum_subjek_elektif`.
+  Used in: api.js (internal - Admin Curriculum Timetable)*/
   async _getCurriculumCourseMap(idKurikulum) {
     if (!idKurikulum) return {};
     return this.cachedFetch(`kurikulum_map_${idKurikulum}`, async () => {
@@ -565,7 +564,7 @@ const api = {
         const clean = String(rawCode || "").trim().toUpperCase();
         if (!clean || clean.indexOf("X") !== -1) return;
         const norm = this._normalizeCourseCode(clean);
-        // Prefer normalized SEC* code so SCS* legacy duplicates (e.g. SCSR1013) don't double-match
+        //Prefer normalized SEC* code so SCS* legacy duplicates (e.g. SCSR1013) don't double-match
         if (!courseMap[norm]) {
           courseMap[norm] = info;
         }
@@ -594,7 +593,7 @@ const api = {
         }
       });
 
-      // Resolve faculty elective placeholders (e.g. SCSX3xx3 -> SECV3113, SECV3213, SECJ3553)
+      //Resolve faculty elective placeholders (e.g. SCSX3xx3 -> SECV3113, SECV3213, SECJ3553)
       if (electivePlaceholders.length) {
         const electiveLists = await Promise.all(
           electivePlaceholders.map((ph) =>
@@ -626,21 +625,20 @@ const api = {
     });
   },
 
-  /**
-   * Fetches the weekly timetable for a specific `kod_kursus` and student `year` (default Year 1).
-   *  - For programmes linked to TTMS `kurikulum`, matches each active course in `subjek_seksyen`
-   *    against `kurikulum_subjek` + `kurikulum_subjek_elektif` to know which year and semester
-   *    takes the course, keeping only the current active semester's courses.
-   *  - For newer 2024+ programmes without a legacy `kurikulum` entry (SCSEH, SCSSH, SCSTH),
-   *    matches active courses from `stat_students_dayhours` for `(kod_kursus, year)`.
-   */
+  /*Fetches the weekly timetable for a specific `kod_kursus` and student `year` (default Year 1).
+  - For programmes linked to TTMS `kurikulum`, matches each active course in `subjek_seksyen`
+  against `kurikulum_subjek` + `kurikulum_subjek_elektif` to know which year and semester
+  takes the course, keeping only the current active semester's courses.
+  - For newer 2024+ programmes without a legacy `kurikulum` entry (SCSEH, SCSSH, SCSTH),
+  matches active courses from `stat_students_dayhours` for `(kod_kursus, year)`.
+  Used in: TimetablePage.js (Admin Faculty Timetable)*/
   async getCurriculumWeeklyTimetable(kodKursus, yearOrSem = 1) {
     if (!this.baseUrl || !kodKursus) return null;
     const codeKey = String(kodKursus).trim().toUpperCase();
     const sem = await this.getActiveSessionSemester();
     const activeSemNum = Number(sem.semester) || 1;
 
-    // Parse year (supports 1, "1", "Year 1"; defaults to 1 if omitted or legacy semKey passed)
+    //Parse year (supports 1, "1", "Year 1"; defaults to 1 if omitted or legacy semKey passed)
     let selectedYear = 1;
     if (typeof yearOrSem === "number" && Number.isFinite(yearOrSem)) {
       selectedYear = yearOrSem;
@@ -670,15 +668,15 @@ const api = {
       const matchedSubjects = [];
 
       if (idKurikulum) {
-        // Match active subjects against TTMS curriculum (kurikulum_subjek + electives)
+        //Match active subjects against TTMS curriculum (kurikulum_subjek + electives)
         const currCourseMap = await this._getCurriculumCourseMap(idKurikulum);
         activeSeksyen.forEach((sub) => {
           const subCode = String(sub.kod_subjek || "").trim().toUpperCase();
           if (!subCode) return;
-          // Match normalized SEC* curriculum codes directly (avoid pulling legacy SCS* duplicates)
+          //Match normalized SEC* curriculum codes directly (avoid pulling legacy SCS* duplicates)
           const info = currCourseMap[subCode];
           if (!info) return;
-          // Keep courses matching the requested student year and current active semester
+          //Keep courses matching the requested student year and current active semester
           if (info.year !== selectedYear) return;
           if (activeSemNum <= 2 && info.semester !== activeSemNum) return;
           matchedSubjects.push({
@@ -690,7 +688,7 @@ const api = {
           });
         });
       } else if (Array.isArray(statsRows)) {
-        // Newer 2024+ programmes (SCSEH, SCSSH, SCSTH): determine courses from active cohort enrollment
+        //Newer 2024+ programmes (SCSEH, SCSSH, SCSTH): determine courses from active cohort enrollment
         const cohortRows = statsRows.filter(
           (r) =>
             r &&
@@ -727,7 +725,7 @@ const api = {
 
       if (!matchedSubjects.length) return [];
 
-      // Sort subjects deterministically so course colors stay consistent
+      //Sort subjects deterministically so course colors stay consistent
       matchedSubjects.sort((a, b) =>
         String(a.sub.kod_subjek || "").localeCompare(String(b.sub.kod_subjek || ""))
       );
@@ -762,7 +760,7 @@ const api = {
         });
       });
 
-      // Fetch jadual_subjek in small batches with per-section caching to stay fast across programmes
+      //Fetch jadual_subjek in small batches with per-section caching to stay fast across programmes
       const rawSlots = [];
       const batchSize = 10;
       for (let i = 0; i < pairs.length; i += batchSize) {
@@ -823,7 +821,7 @@ const api = {
         });
       }
 
-      // Smart merge #1: combine same course at the same (day, startHour) across sections
+      //Smart merge #1: combine same course at the same (day, startHour) across sections
       const mergedMap = {};
       rawSlots.forEach((s) => {
         const key = `${s.code}|${s.day}|${s.startHour}`;
@@ -924,7 +922,7 @@ const api = {
         };
       });
 
-      // Smart merge #2: merge consecutive hours of the same merged course block into taller blocks
+      //Smart merge #2: merge consecutive hours of the same merged course block into taller blocks
       const dayOrder = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
       hourlyBlocks.sort((a, b) => {
         const da = dayOrder[a.day] !== undefined ? dayOrder[a.day] : 9;
@@ -956,12 +954,11 @@ const api = {
     });
   },
 
-  /**
-   * All lecturers -> ?entity=pensyarah&session_id={adminSessionId}&sesi={sesi}&semester={sem}
-   * (Protected: requires elevated adminSessionId from auth.js Step 2)
-   * Returned TTMS fields: no_pekerja, nama, bil_subjek, bil_seksyen, bil_pelajar
-   * Expected UI shape: [{ id, name, curriculum, role, office, email, courses }]
-   */
+  /*All lecturers -> ?entity=pensyarah&session_id={adminSessionId}&sesi={sesi}&semester={sem}
+  (Protected: requires elevated adminSessionId from auth.js Step 2)
+  Returned TTMS fields: no_pekerja, nama, bil_subjek, bil_seksyen, bil_pelajar
+  Expected UI shape: [{ id, name, curriculum, role, office, email, courses }]
+  Used in: LecturerListPage.js, clashDetector.js, api.js (Directory, Clash & Analysis)*/
   async getLecturers(options = {}) {
     if (!this.baseUrl) return null;
     const session = auth.getSession();
@@ -1007,12 +1004,11 @@ const api = {
     });
   },
 
-  /**
-   * All students (Admin Only) -> ?entity=pelajar&session_id={adminSessionId}&sesi={sesi}&semester={sem}&limit=1000&offset=0
-   * (Protected: requires elevated adminSessionId from auth.js Step 2)
-   * Returned TTMS fields: no_matrik, nama, kod_kursus, tahun_kursus, kod_fakulti, bil_subjek
-   * Expected UI shape: [{ id, name, curriculum, year, semester, advisor, email }]
-   */
+  /*All students (Admin Only) -> ?entity=pelajar&session_id={adminSessionId}&sesi={sesi}&semester={sem}&limit=1000&offset=0
+  (Protected: requires elevated adminSessionId from auth.js Step 2)
+  Returned TTMS fields: no_matrik, nama, kod_kursus, tahun_kursus, kod_fakulti, bil_subjek
+  Expected UI shape: [{ id, name, curriculum, year, semester, advisor, email }]
+  Used in: StudentListPage.js, clashDetector.js (Admin Directory & Clash)*/
   async getStudents(options = {}) {
     if (!this.baseUrl) return null;
     const session = auth.getSession();
@@ -1069,27 +1065,25 @@ const api = {
     });
   },
 
-  /**
-   * Logged-in Profile & Workload Summary:
-   *   - Base info from `auth.getSession()` (fullName, username, staffNo) + `getActiveSessionSemester()`
-   *   - Student : `pelajar_subjek` (kod_kursus, tahun_kursus) + `kurikulum_subjek` for Compulsory/Elective/Total counts
-   *   - Lecturer: `pensyarah_subjek` + `?entity=stat_lecturers_dayhours&sesi=...&semester=...` for Google Charts donut
-   */
+  /*Logged-in Profile & Workload Summary:
+  - Base info from `auth.getSession()` (fullName, username, staffNo) + `getActiveSessionSemester()`
+  - Student : `pelajar_subjek` (kod_kursus, tahun_kursus) + `kurikulum_subjek` for Compulsory/Elective/Total counts
+  - Lecturer: `pensyarah_subjek` + `?entity=stat_lecturers_dayhours&sesi=...&semester=...` for Google Charts donut
+  Used in: ProfileSettingPage.js (Authentication & Profile)*/
   async getProfile(role, userId, options = {}) {
     if (!this.baseUrl) return null;
-    // TODO (TEAMMATE): Fetch & assemble role-specific profile summary object for ProfileSettingPage.js
+    //TODO (TEAMMATE): Fetch & assemble role-specific profile summary object for ProfileSettingPage.js
     return null;
   },
 
-  // =========================================================================
-  // 2. ON-DEMAND / CHAINED DATA BY PARAMETER
-  // =========================================================================
+  
+  //2. ON-DEMAND / CHAINED DATA BY PARAMETER
+  
 
-  /**
-   * Lecturer's taught subjects & sections for the active semester ->
-   *   ?entity=pensyarah_subjek&no_pekerja={lecturerId}
-   * Returns: [{ id, code, name, section, faculty, studentsCount, color }]
-   */
+  /*Lecturer's taught subjects & sections for the active semester ->
+  ?entity=pensyarah_subjek&no_pekerja={lecturerId}
+  Returns: [{ id, code, name, section, faculty, studentsCount, color }]
+  Used in: LecturerDetailPage.js (Lecturer Detail)*/
   async getLecturerSubjects(lecturerId) {
     if (!this.baseUrl || !lecturerId) return null;
     const sem = await this.getActiveSessionSemester();
@@ -1127,18 +1121,17 @@ const api = {
     });
   },
 
-  // =========================================================================
-  // 3. LIVE / TIME-SENSITIVE & LOCAL DB DATA
-  // =========================================================================
+  
+  //3. LIVE / TIME-SENSITIVE & LOCAL DB DATA
+  
 
-  /**
-   * Personal Timetable (Chained):
-   *   - Student : 1) ?entity=pelajar_subjek&no_matrik={no_matrik} -> 2) ?entity=jadual_subjek per subject+section
-   *   - Lecturer: 1) ?entity=pensyarah_subjek&no_pekerja={no_pekerja} -> 2) ?entity=jadual_subjek per subject+section
-   * Expected UI shape:
-   *   - For TimetablePage.js: [{ id, day, startHour, durationHours, code, title, section, venue, color }]
-   *   - For HomePage.js     : [{ id, startTime, endTime, course, section, venue }]
-   */
+  /*Personal Timetable (Chained):
+  - Student : 1) ?entity=pelajar_subjek&no_matrik={no_matrik} -> 2) ?entity=jadual_subjek per subject+section
+  - Lecturer: 1) ?entity=pensyarah_subjek&no_pekerja={no_pekerja} -> 2) ?entity=jadual_subjek per subject+section
+  Expected UI shape:
+  - For TimetablePage.js: [{ id, day, startHour, durationHours, code, title, section, venue, color }]
+  - For HomePage.js     : [{ id, startTime, endTime, course, section, venue }]
+  Used in: HomePage.js, TimetablePage.js, LecturerDetailPage.js, StudentListPage.js (Timetable Module)*/
   async getTimetable(role, userId) {
     if (!this.baseUrl || role === "Admin") return null;
     const session = auth.getSession();
@@ -1184,11 +1177,11 @@ const api = {
           });
           if (!Array.isArray(slots)) return [];
 
-          // Group consecutive hours on the same day
+          //Group consecutive hours on the same day
           const byDay = {};
           slots.forEach((slot) => {
             const dayKey = this.mapTtmsDayToKey(slot.hari);
-            const hour = Number(slot.masa) + 6; // masa 2 => 8:00
+            const hour = Number(slot.masa) + 6; //masa 2 => 8:00
             const venue = (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA";
             const venueName = (slot.ruang && slot.ruang.nama_ruang) || "";
             const venueCode = (slot.ruang && slot.ruang.kod_ruang) || "";
@@ -1240,14 +1233,13 @@ const api = {
     });
   },
 
-  /**
-   * Venues & Live Availability:
-   *   1. ?entity=ruang&kod_fakulti=FSKSM (returns kod_ruang, nama_ruang, nama_ruang_singkatan, jenis, kapasiti)
-   *   2. ?entity=jadual_ruang&sesi={sesi}&semester={sem}&kod_ruang={kod_ruang}
-   *      Check current (hari, masa) in grid Days(1..5) x Slots(2..11, 8am-5pm):
-   *      If current (hari, masa) is NOT present in jadual_ruang -> available = true ("Available"), else false ("Used").
-   * Expected UI shape: [{ id, name, floor, block, available }]
-   */
+  /*Venues & Live Availability:
+  1. ?entity=ruang&kod_fakulti=FSKSM (returns kod_ruang, nama_ruang, nama_ruang_singkatan, jenis, kapasiti)
+  2. ?entity=jadual_ruang&sesi={sesi}&semester={sem}&kod_ruang={kod_ruang}
+  Check current (hari, masa) in grid Days(1..5) x Slots(2..11, 8am-5pm):
+  If current (hari, masa) is NOT present in jadual_ruang -> available = true ("Available"), else false ("Used").
+  Expected UI shape: [{ id, name, floor, block, available }]
+  Used in: HomePage.js, VenueListPage.js, clashDetector.js (Home, Venue & Clash)*/
   async getVenues() {
     if (!this.baseUrl) return null;
     return this.cachedFetch("venues_FSKSM", async () => {
@@ -1277,6 +1269,7 @@ const api = {
     });
   },
 
+  /*Used in: VenueListPage.js (Venue Schedule & Availability)*/
   async getVenueSchedule(kodRuang) {
     if (!this.baseUrl || !kodRuang) return null;
     const sem = await this.getActiveSessionSemester();
@@ -1399,26 +1392,24 @@ const api = {
     });
   },
 
-  /**
-   * Admin Clash & Attention Alerts:
-   *   No TTMS clash endpoint exists — calculate collisions across `subjek_seksyen`, `pensyarah_subjek`, `jadual_ruang`:
-   *     1. Venue Clash   : 2 classes in same kod_ruang at same (hari, masa)
-   *     2. Lecturer Clash: 1 no_pekerja scheduled for 2 classes at same (hari, masa)
-   *     3. Cohort Clash  : Core courses for same kod_kursus + tahun_kursus at same (hari, masa)
-   * Expected UI shape: [{ id, tag, level: "urgent"|"warn", title, detail, meta, route }]
-   */
+  /*Admin Clash & Attention Alerts:
+  No TTMS clash endpoint exists — calculate collisions across `subjek_seksyen`, `pensyarah_subjek`, `jadual_ruang`:
+  1. Venue Clash   : 2 classes in same kod_ruang at same (hari, masa)
+  2. Lecturer Clash: 1 no_pekerja scheduled for 2 classes at same (hari, masa)
+  3. Cohort Clash  : Core courses for same kod_kursus + tahun_kursus at same (hari, masa)
+  Expected UI shape: [{ id, tag, level: "urgent"|"warn", title, detail, meta, route }]
+  Used in: HomePage.js (Admin Home Dashboard)*/
   async getAdminAlerts() {
     if (!this.baseUrl && !this.localDbUrl) return null;
-    // TODO (TEAMMATE): Run clash detection on TTMS schedule data + merge local DB notifications.
+    //TODO (TEAMMATE): Run clash detection on TTMS schedule data + merge local DB notifications.
     return null;
   },
 
-  /**
-   * Workload & Density Analytics (Google Charts API in AnalysisPage.js):
-   *   - Lecturer hours: ?entity=stat_lecturers_dayhours&sesi={sesi}&semester={sem}
-   *   - Student density: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
-   *   - Enrollment stats: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
-   */
+  /*Workload & Density Analytics (Google Charts API in AnalysisPage.js):
+  - Lecturer hours: ?entity=stat_lecturers_dayhours&sesi={sesi}&semester={sem}
+  - Student density: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
+  - Enrollment stats: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
+  Used in: api.js (wrapper for getPersonalWorkloadAnalysis)*/
   async getWorkloadAnalysis(role) {
     if (!this.baseUrl) return null;
     if (role === "Admin") {
@@ -1430,10 +1421,9 @@ const api = {
     return null;
   },
 
-  /**
-   * US015 helper: Computes all personal timetable & workload metrics from
-   * schedule blocks strictly across Monday-Friday (school schedule rule).
-   */
+  /*US015 helper: Computes all personal timetable & workload metrics from
+  schedule blocks strictly across Monday-Friday (school schedule rule).
+  Used in: AnalysisPage.js, api.js (Personal Workload Analysis - US015)*/
   calculatePersonalWorkload(blocks, role = "Student", meta = {}) {
     const schoolDays = [
       { key: "mon", day: "Mon", fullDay: "Monday" },
@@ -1512,7 +1502,7 @@ const api = {
       }
     });
 
-    // Cap grid bounds to a readable school day span
+    //Cap grid bounds to a readable school day span
     if (minGridHour < 7) minGridHour = 7;
     if (maxGridHour > 20) maxGridHour = 20;
 
@@ -1534,7 +1524,7 @@ const api = {
       weeklyHours += hours;
       totalSessions += sessions.length;
 
-      // Consecutive unbroken hours on this day
+      //Consecutive unbroken hours on this day
       let dayBestStreak = 0;
       let dayBestStart = null;
       let curStreak = 0;
@@ -1564,7 +1554,7 @@ const api = {
         longestConsecutiveRange = dayConsecutiveRange;
       }
 
-      // Free gap hours strictly between the first and last class of the day
+      //Free gap hours strictly between the first and last class of the day
       const freeSlots = [];
       let gap = 0;
       if (occupiedHours.length > 1) {
@@ -1596,7 +1586,7 @@ const api = {
       }
       totalGapHours += gap;
 
-      // Hourly visual cells for the Weekly Schedule & Free-Gap Matrix
+      //Hourly visual cells for the Weekly Schedule & Free-Gap Matrix
       const firstOccupied = occupiedHours.length ? occupiedHours[0] : -1;
       const lastOccupied = occupiedHours.length ? occupiedHours[occupiedHours.length - 1] : -1;
       const timelineCells = [];
@@ -1632,7 +1622,7 @@ const api = {
       };
     });
 
-    // Busiest and Lightest Day across Mon-Fri
+    //Busiest and Lightest Day across Mon-Fri
     const hourVals = dailyHours.map((d) => d.hours);
     const maxHours = Math.max(...hourVals, 0);
     const minHours = Math.min(...hourVals);
@@ -1669,7 +1659,7 @@ const api = {
         color: chartPalette[idx % chartPalette.length]
       }));
 
-    // Attach course color back to daily sessions and timeline cells
+    //Attach course color back to daily sessions and timeline cells
     const colorByCode = {};
     courseBreakdown.forEach((c) => {
       colorByCode[c.code] = c.color;
@@ -1721,12 +1711,11 @@ const api = {
     };
   },
 
-  /**
-   * US015: Personal Timetable & Workload Analysis (Student / Lecturer)
-   * Always fetches live TTMS data via `getTimetable()`.
-   * If previewing with a Demo/Admin account (no personal classes in TTMS),
-   * resolves a real active Student/Lecturer ID directly from live TTMS instead of hardcoded data.
-   */
+  /*US015: Personal Timetable & Workload Analysis (Student / Lecturer)
+  Always fetches live TTMS data via `getTimetable()`.
+  If previewing with a Demo/Admin account (no personal classes in TTMS),
+  resolves a real active Student/Lecturer ID directly from live TTMS instead of hardcoded data.
+  Used in: AnalysisPage.js (Personal Workload Analysis - US015)*/
   async getPersonalWorkloadAnalysis(role) {
     if (!this.baseUrl) {
       throw new Error("Unable to load workload analysis at the moment, please try again later");
@@ -1757,9 +1746,9 @@ const api = {
         if (!Array.isArray(blocks)) blocks = [];
       }
 
-      // If using Demo/Admin/role-switched account (or `pensyarah_subjek` returned no rows for a lecturer),
-      // derive real Mon-Fri blocks directly from live TTMS (`stat_lecturers_dayhours` + `subjek` for Lecturer,
-      // `pelajar` + `getTimetable` for Student). Zero hardcoded data.
+      //If using Demo/Admin/role-switched account (or `pensyarah_subjek` returned no rows for a lecturer),
+      //derive real Mon-Fri blocks directly from live TTMS (`stat_lecturers_dayhours` + `subjek` for Lecturer,
+      //`pelajar` + `getTimetable` for Student). Zero hardcoded data.
       if (!blocks.length && (isPreviewAccount || isLecturer)) {
         if (isLecturer) {
           const [stats, subjekRows] = await Promise.all([
@@ -1881,11 +1870,10 @@ const api = {
     }
   },
 
-  /**
-   * US016: Faculty-Wide Lecturer Workload Analysis (Admin)
-   * Combines `stat_lecturers_dayhours` + `subjek_seksyen` + `pensyarah` (when adminSessionId is present).
-   * Counts Mon-Fri teaching workload only; Active vs Inactive is determined by assigned sections/courses.
-   */
+  /*US016: Faculty-Wide Lecturer Workload Analysis (Admin)
+  Combines `stat_lecturers_dayhours` + `subjek_seksyen` + `pensyarah` (when adminSessionId is present).
+  Counts Mon-Fri teaching workload only; Active vs Inactive is determined by assigned sections/courses.
+  Used in: AnalysisPage.js (Admin Lecturer Workload Analysis - US016)*/
   async getFacultyLecturerWorkload(options = {}) {
     if (!this.baseUrl) {
       throw new Error("Failed to retrieve lecturer workload data, please try again later");
@@ -1907,7 +1895,7 @@ const api = {
           throw new Error("Invalid lecturer workload data");
         }
 
-        // Build course & section metadata lookups from subjek_seksyen
+        //Build course & section metadata lookups from subjek_seksyen
         const courseNameMap = {};
         const sectionMetaMap = {};
         if (Array.isArray(seksyenRows)) {
@@ -1931,7 +1919,7 @@ const api = {
           });
         }
 
-        // Build master directory lookup from protected pensyarah endpoint (includes inactive/unassigned)
+        //Build master directory lookup from protected pensyarah endpoint (includes inactive/unassigned)
         const dirById = {};
         const dirByNormId = {};
         const dirByNormName = {};
@@ -1984,7 +1972,7 @@ const api = {
             slots.forEach((slot) => {
               if (!slot) return;
               const dayKey = dayMap[Number(slot.day)];
-              if (!dayKey) return; // Mon-Fri school schedule only (exclude Sun=1, Sat=7)
+              if (!dayKey) return; //Mon-Fri school schedule only (exclude Sun=1, Sat=7)
 
               const hour = this.mapTtmsSlotToHour(slot.time);
               if (hour >= 7 && hour <= 22) {
@@ -2018,7 +2006,7 @@ const api = {
             });
           }
 
-          // Compute Mon-Fri daily hours & max consecutive hours (with day name)
+          //Compute Mon-Fri daily hours & max consecutive hours (with day name)
           let weeklyHours = 0;
           let maxConsecutive = 0;
           let consecutiveDays = [];
@@ -2078,8 +2066,8 @@ const api = {
           const workloadCategory = !isActive
             ? "Unassigned"
             : weeklyHours > 14
-            ? "Overloaded"
-            : "Balanced";
+              ? "Overloaded"
+              : "Balanced";
 
           return {
             id,
@@ -2099,8 +2087,8 @@ const api = {
           };
         });
 
-        // Deduplicate lecturers with the same name (e.g., when stat_lecturers_dayhours uses a different ID than pensyarah)
-        // Prefer the active/higher-workload entry and drop the unassigned duplicate.
+        //Deduplicate lecturers with the same name (e.g., when stat_lecturers_dayhours uses a different ID than pensyarah)
+        //Prefer the active/higher-workload entry and drop the unassigned duplicate.
         const dedupedByName = new Map();
         lecturers.forEach((lec) => {
           const normName = String(lec.name || "").trim().toLowerCase();
@@ -2155,13 +2143,12 @@ const api = {
     }
   },
 
-  /**
-   * US017: Analyse Course Enrollment (Admin Only)
-   * Endpoint: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
-   * Aggregates total enrolled students, section count, and per-section
-   * breakdown for every active subject, grouped by student year level
-   * (Year 1 - Year 4 derived from the first digit of the 4-digit course code).
-   */
+  /*US017: Analyse Course Enrollment (Admin Only)
+  Endpoint: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
+  Aggregates total enrolled students, section count, and per-section
+  breakdown for every active subject, grouped by student year level
+  (Year 1 - Year 4 derived from the first digit of the 4-digit course code).
+  Used in: CourseEnrollmentPanel.js (Admin Course Enrollment Analysis - US017)*/
   async getCourseEnrollmentAnalysis(options = {}) {
     if (!this.baseUrl) {
       throw new Error("Unable to load course enrollment data, please try again later");
@@ -2190,7 +2177,7 @@ const api = {
         const name = String(item.nama_subjek || code).trim();
         const rawSections = Array.isArray(item.seksyen_list) ? item.seksyen_list : [];
 
-        // Extract student year from first digit of the 4-digit code (e.g. SECV3104 -> Year 3)
+        //Extract student year from first digit of the 4-digit code (e.g. SECV3104 -> Year 3)
         const digitMatch = code.match(/\d/);
         const yrDigit = digitMatch ? Number(digitMatch[0]) : 0;
         const year = yrDigit >= 1 && yrDigit <= 4 ? `Year ${yrDigit}` : "Other";
@@ -2257,9 +2244,8 @@ const api = {
     }, options);
   },
 
-  /**
-   * US018 helper: Format 24-hour number (8..18) to short label ("8am", "12pm", "2pm").
-   */
+  /*US018 helper: Format 24-hour number (8..18) to short label ("8am", "12pm", "2pm").
+  Used in: api.js (internal - Student Density & Workload)*/
   formatHourLabel(hour) {
     const h = Number(hour);
     if (h === 0) return "12am";
@@ -2268,20 +2254,18 @@ const api = {
     return `${h - 12}pm`;
   },
 
-  /**
-   * US018 helper: Format 24-hour number (8..18) to 24-hour clock string ("08:00", "14:00").
-   */
+  /*US018 helper: Format 24-hour number (8..18) to 24-hour clock string ("08:00", "14:00").
+  Used in: api.js (internal - Student Density)*/
   formatHour24(hour) {
     const h = Number(hour);
     return h < 10 ? `0${h}:00` : `${h}:00`;
   },
 
-  /**
-   * US018: Analyse Student Density (Admin Only)
-   * Endpoint: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
-   * Parses `jsonstr_dtseq` for every student row and calculates unique student
-   * attendance plus active class counts for every (day, hour) slot.
-   */
+  /*US018: Analyse Student Density (Admin Only)
+  Endpoint: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
+  Parses `jsonstr_dtseq` for every student row and calculates unique student
+  attendance plus active class counts for every (day, hour) slot.
+  Used in: StudentDensityPanel.js (Admin Student Density Analysis - US018)*/
   async getStudentDensityAnalysis(options = {}) {
     if (!this.baseUrl) {
       throw new Error("Unable to generate student density analysis, please try again later");
@@ -2307,10 +2291,9 @@ const api = {
     }, options);
   },
 
-  /**
-   * US018 helper: Compute daily and weekly student density metrics and active
-   * class lists from raw `stat_students_dayhours` JSON rows.
-   */
+  /*US018 helper: Compute daily and weekly student density metrics and active
+  class lists from raw `stat_students_dayhours` JSON rows.
+  Used in: api.js (internal - Student Density Analysis - US018)*/
   calculateStudentDensity(rows, sesi, semester) {
     const dayNames = {
       1: "Sun",
@@ -2339,7 +2322,7 @@ const api = {
       const slots = this.parseJsonField(row.jsonstr_dtseq, []);
       if (!Array.isArray(slots)) continue;
 
-      // Track counted (day, hour) slots per student so clashes do not double-count headcount
+      //Track counted (day, hour) slots per student so clashes do not double-count headcount
       const seenSlots = {};
 
       for (let j = 0; j < slots.length; j++) {

@@ -5,23 +5,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TTMS Mobile - UTM Timetable System</title>
-  <link rel="stylesheet" href="css/base.css">
-  <link rel="stylesheet" href="css/home.css">
-  <link rel="stylesheet" href="css/timetable.css">
-  <link rel="stylesheet" href="css/auth-profile.css">
-  <link rel="stylesheet" href="css/directory.css">
-  <link rel="stylesheet" href="css/analysis.css">
-  <link rel="stylesheet" href="css/theme.css">
-  <link rel="stylesheet" href="css/analysis-modules.css">
+  <link rel="stylesheet" href="css/base.css"> <!-- for general layout and share styles -->
+  <link rel="stylesheet" href="css/home.css"> <!-- home dashboard -->
+  <link rel="stylesheet" href="css/timetable.css"> <!-- timetable layouts -->
+  <link rel="stylesheet" href="css/auth-profile.css"> <!-- login and profile page -->
+  <link rel="stylesheet" href="css/directory.css"> <!-- lecturer, student and venue directories -->
+  <link rel="stylesheet" href="css/analysis.css"> <!-- analysis page -->
+  <link rel="stylesheet" href="css/theme.css"> <!-- visual theme, for consistency -->
+  <link rel="stylesheet" href="css/analysis-modules.css"> <!-- analysis modules such as xxx -->
 </head>
 
 <body>
-  <!-- FRONTEND APP SHELL: Wraps the whole mobile view (402x874 ratio on desktop, full screen on phone) -->
+  <!-- vue app container: mobile view (402x874 ratio on desktop, full screen on phone) -->
   <div id="app" class="app-shell">
-    <!-- TOP HEADER BAR: Hidden on the Login page. Shows back arrow on inner pages, UTM TTMS logo, and notification bell -->
+    <!-- Hide the top header bar on login page -->
     <header v-if="route.name !== 'login'" class="app-header">
+
+      <!-- apply the header centered class when canGoBack is true (User at inner page, not main page) -->
       <div class="header-inner" :class="{ 'header-centered': canGoBack }">
         <div v-if="canGoBack" class="header-left">
+
+          <!-- back button -->
           <button type="button" class="header-back-btn" aria-label="Go back" @click="goBack">
             <svg viewBox="0 0 24 24" fill="none" stroke="#FEB254" stroke-width="2.6" stroke-linecap="round"
               stroke-linejoin="round" aria-hidden="true">
@@ -30,27 +34,32 @@
           </button>
         </div>
 
+        <!-- logo with home route function -->
         <a href="#/home" class="brand-lockup" @click.prevent="navigate({ name: 'home' })">
           <img src="assets/TTMSLogo.png" alt="UTM Timetable System" class="brand-logo-img" />
         </a>
-
         <div class="header-right"></div>
       </div>
     </header>
 
-    <!-- MAIN PAGE VIEW: Switches between modular page components using v-if on route.name -->
+    <!-- switches between page components using v-if on route.name to implement Single Page Application (SPA)-->
     <main class="page-content" :class="'page-' + route.name">
       <div class="container">
         <login-page v-if="route.name === 'login'" @login-success="handleLoginSuccess"></login-page>
 
+        <!-- user current role, clash detection calculation are pass to HomePage when user open homepage-->
+        <!-- homepage pass navigation action to app.js when user clicks quick buttons-->
         <home-page v-else-if="route.name === 'home'" :current-role="currentRole" :clash-report="clashReport"
           :clash-loading="clashLoading" :clash-demo-mode="clashDemoMode" @navigate="navigate"></home-page>
 
-        <timetable-page v-else-if="route.name === 'timetable'" ref="timetablePage" :current-role="currentRole"></timetable-page>
+        <!-- use ref to directly trigger timetable page function when user open timetable page-->
+        <timetable-page v-else-if="route.name === 'timetable'" ref="timetablePage"
+          :current-role="currentRole"></timetable-page>
 
         <lecturer-list-page v-else-if="route.name === 'lecturers'" :current-role="currentRole"
           @navigate="navigate"></lecturer-list-page>
 
+        <!-- route.params to pass specific lecturer information to retrieve data-->
         <lecturer-detail-page v-else-if="route.name === 'lecturer-detail'" :current-role="currentRole"
           :route-params="route.params" @navigate="navigate"></lecturer-detail-page>
 
@@ -58,24 +67,26 @@
 
         <venue-list-page v-else-if="route.name === 'venues'" ref="venueListPage"></venue-list-page>
 
-        <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole"
-          :route-params="route.params" :clash-report="clashReport" :clash-loading="clashLoading"
-          :clash-error="clashError" :clash-demo-mode="clashDemoMode"
-          @refresh-clashes="runClashScan(true)" @toggle-clash-demo="toggleClashDemo"></analysis-page>
+        <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole" :route-params="route.params"
+          :clash-report="clashReport" :clash-loading="clashLoading" :clash-error="clashError" :
+          clash-demo-mode="clashDemoMode" @refresh-clashes="runClashScan(true)"
+          @toggle-clash-demo="toggleClashDemo"></analysis-page>
 
         <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"
           @logout="handleLogout"></profile-setting-page>
       </div>
     </main>
 
-    <!-- Floating Demo Role Switcher (Bottom-Right above Bottom Nav) -->
+    <!-- floating role switching button for demo purpose (only show after logged in) -->
     <div v-if="route.name !== 'login'" class="role-fab-wrap">
       <div v-if="roleMenuOpen" class="role-fab-menu" role="menu" aria-label="Switch Demo Role">
+        <!-- 3 roles button -->
         <button v-for="r in demoRoles" :key="r" type="button" role="menuitemradio" class="role-fab-option"
           :class="{ active: currentRole === r }" :aria-checked="currentRole === r" @click="switchRole(r)">
           {{ r }}
         </button>
         <div class="role-fab-divider" role="separator"></div>
+        <!-- clash demo button, when toggled, also close the menu-->
         <button type="button" role="menuitemcheckbox" class="role-fab-option role-fab-demo-opt"
           :class="{ active: clashDemoMode }" :aria-checked="clashDemoMode"
           @click="toggleClashDemo(); roleMenuOpen = false">
@@ -90,16 +101,16 @@
       </button>
     </div>
 
-    <!-- BOTTOM NAVIGATION BAR: Shows Home, Timetable, Analysis, and Profile icons (hidden on Login page) -->
+    <!-- bottom navigation bar -->
     <bottom-nav v-if="route.name !== 'login'" :current-route="route.name" @navigate="navigate"></bottom-nav>
   </div>
 
-  <!-- FRONTEND FRAMEWORKS (Loaded from CDN: Vue.js 3 for UI, Google Charts API for graphs) -->
+  <!-- load Vue.js 3 for UI, Google Charts API for graphs -->
   <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
   <!-- Google Charts API -->
   <script src="https://www.gstatic.com/charts/loader.js"></script>
 
-  <!-- MAIN APP CONTROLLER (ES Module): Boots Vue Options API app and mounts #app -->
+  <!-- load app.js as a javascript ES Module, can import and export functionality from other files -->
   <script type="module" src="js/app.js"></script>
 </body>
 

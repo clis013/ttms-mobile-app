@@ -1,26 +1,19 @@
-/**
- * TTMS System Authentication Service (Owner: Vera — 2-Step Auth + LocalStorage Session).
- *
- * CURRENT CODE DOES:
- *   - Supports offline Quick Fill Demo (`demo1234` for A23CS0001 / L1024 / ADM01).
- *   - For any other login, calls real TTMS `?entity=authentication` -> then `api.getAdminSession()`
- *     (`auth-admin.php`) -> saves `{ authenticated, role, username, fullName, staffNo, sessionId, adminSessionId }`.
- *   - `clearSession()` clears saved session + `api.clearCache()` on logout.
- *
- * WHAT TO CHECK / IMPLEMENT (VERA):
- *   - Test with real Student, Lecturer, and Admin UTM TTMS credentials and verify how
- *     TTMS `user.description` labels Admin/Academic Advisor accounts in Step 1.
+/*
+TTMS System Authentication Service: 2-Step Auth + LocalStorage Session.
+ For login, calls real TTMS `?entity=authentication` -> then `api.getAdminSession()`
+(`auth-admin.php`) -> saves `{ authenticated, role, username, fullName, staffNo, sessionId, adminSessionId }`.
+ `clearSession()` clears saved session + `api.clearCache()` on logout.
  */
-import storage from "./storage.js";
-import api from "./api.js";
+import storage from "./storage.js"; //handle saving and retrieving the session
+import api from "./api.js"; //connect to TTMS API
 
 const auth = {
-  SESSION_KEY: "ttms_session",
+  SESSION_KEY: "ttms_session", //key for storing the session in LocalStorage
 
-  getSession() {
+  getSession() {  //retrieve current session
     return storage.get(this.SESSION_KEY, {
       authenticated: false,
-      role: "Student",
+      role: "Student",  //provide as default role
       username: "",
       fullName: "",
       staffNo: "",
@@ -29,7 +22,7 @@ const auth = {
     });
   },
 
-  setSession(session) {
+  setSession(session) { //save the session information
     storage.set(this.SESSION_KEY, {
       authenticated: Boolean(session.authenticated),
       role: session.role || "Student",
@@ -41,14 +34,11 @@ const auth = {
     });
   },
 
-  /**
-   * Authenticates using real 2-step TTMS flow (`?entity=authentication` -> `auth-admin.php`),
-   * while still supporting Quick Fill Demo credentials for offline UI preview.
-   */
+  //authenticates using real 2-step TTMS flow (`?entity=authentication` -> `auth-admin.php`)
   async login(username, password, demoRole = "Student") {
     const cleanUser = String(username || "").trim();
 
-    // Hardcoded Admin account (US001) -> uses service account 12085 to obtain real TTMS adminSessionId
+    //hardcoded Admin account (US001) -> uses service account 12085 to obtain real TTMS adminSessionId
     if (cleanUser === "ADMIN123" && password === "1234") {
       const rootUrl = (api && (api.baseUrl || api.liveDemoUrl)) || "";
       let sessionId = "ADMIN-LOCAL-SESSION";
@@ -79,7 +69,7 @@ const auth = {
         adminSessionId
       };
     }
-
+    //demo purpose account
     const isDemoFill =
       password === "demo1234" &&
       ["A23CS0001", "L1024", "ADM01"].includes(cleanUser);
@@ -101,7 +91,7 @@ const auth = {
       throw new Error("Login service unavailable, please try again later.");
     }
 
-    // STEP 1: Normal TTMS Login (?entity=authentication)
+    //step 1: normal TTMS Login (?entity=authentication)
     let rows;
     try {
       rows = await api.getJson(
@@ -118,7 +108,7 @@ const auth = {
       throw new Error("Invalid username or password. Please try again.");
     }
 
-    // Determine role from TTMS `description` (falls back to selectedRole if Admin/custom)
+    //determine role from TTMS `description` (falls back to selectedRole if Admin/custom)
     const desc = String(user.description || "").toLowerCase();
     let role = demoRole;
     if (desc.includes("pelajar")) {
@@ -129,7 +119,7 @@ const auth = {
       role = "Admin";
     }
 
-    // STEP 2: Elevate normal session_id -> adminSessionId via auth-admin.php
+    //step 2: elevate normal session_id -> adminSessionId via auth-admin.php
     let adminSessionId = "";
     try {
       adminSessionId = await api.getAdminSession(user.session_id);
