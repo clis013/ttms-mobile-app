@@ -352,8 +352,8 @@ export default {
           this.currentRole === "Lecturer"
             ? session.staffNo || session.username
             : session.username;
-        if (!userId) return;
-        const remoteTt = await api.getTimetable(this.currentRole, userId);
+        if (!userId && session.role === this.currentRole) return;
+        const remoteTt = await api.getPersonalTimetable(this.currentRole);
         if (Array.isArray(remoteTt) && (remoteTt.length > 0 || session.role === this.currentRole)) {
           if (this.currentRole === "Lecturer") this.lecturerEvents = remoteTt;
           else this.studentEvents = remoteTt;
@@ -858,7 +858,7 @@ export default {
                 <span class="ui-modal-code-badge">{{ selectedClassEvent.venueCode || '-' }}</span>
               </span>
             </div>
-            <div v-if="selectedClassEvent.lecturer" class="ui-modal-meta-row">
+            <div v-if="currentRole !== 'Lecturer' && selectedClassEvent.lecturer" class="ui-modal-meta-row">
               <span class="ui-modal-meta-label">Lecturer</span>
               <span class="ui-modal-meta-value">{{ selectedClassEvent.lecturer }}</span>
             </div>

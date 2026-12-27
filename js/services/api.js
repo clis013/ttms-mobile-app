@@ -1182,9 +1182,7 @@ const api = {
           slots.forEach((slot) => {
             const dayKey = this.mapTtmsDayToKey(slot.hari);
             const hour = Number(slot.masa) + 6; //masa 2 => 8:00
-            const venue = (slot.ruang && (slot.ruang.nama_ruang_singkatan || slot.ruang.kod_ruang)) || "TBA";
-            const venueName = (slot.ruang && slot.ruang.nama_ruang) || "";
-            const venueCode = (slot.ruang && slot.ruang.kod_ruang) || "";
+            const { venue, venueName, venueCode } = this.extractVenueFromSlot(slot);
             if (!byDay[dayKey]) byDay[dayKey] = [];
             byDay[dayKey].push({ hour, venue, venueName, venueCode });
           });
@@ -1711,15 +1709,179 @@ const api = {
     };
   },
 
-  /*US015: Personal Timetable & Workload Analysis (Student / Lecturer)
-  Always fetches live TTMS data via `getTimetable()`.
-  If previewing with a Demo/Admin account (no personal classes in TTMS),
-  resolves a real active Student/Lecturer ID directly from live TTMS instead of hardcoded data.
-  Used in: AnalysisPage.js (Personal Workload Analysis - US015)*/
-  async getPersonalWorkloadAnalysis(role) {
-    if (!this.baseUrl) {
-      throw new Error("Unable to load workload analysis at the moment, please try again later");
+  /*Extracts venue abbreviation, full name, and code from a TTMS jadual_subjek slot.*/
+  extractVenueFromSlot(slot) {
+    if (!slot) return { venue: "TBA", venueName: "", venueCode: "" };
+    const ruangObj = slot.ruang && typeof slot.ruang === "object" ? slot.ruang : null;
+    const ruangStr = typeof slot.ruang === "string" ? slot.ruang.trim() : "";
+    const venueCode = String((ruangObj && ruangObj.kod_ruang) || slot.kod_ruang || "").trim();
+    const venueName = String((ruangObj && ruangObj.nama_ruang) || slot.nama_ruang || "").trim();
+    const venueShort = String((ruangObj && ruangObj.nama_ruang_singkatan) || slot.nama_ruang_singkatan || "").trim();
+    const venue = venueShort || venueCode || venueName || ruangStr || "TBA";
+    return { venue, venueName, venueCode };
+  },
+
+  /*Resolves a lecturer's stat row into timetable blocks enriched with venue/student details
+  from `jadual_subjek` and `subjek_seksyen` when `pensyarah_subjek` has no rows.*/
+  async buildLecturerBlocksFromStatRow(targetRow, sem, subjekRows) {
+    const rawSlots = targetRow && targetRow.jsonstr_dtseq ? this.parseJsonField(targetRow.jsonstr_dtseq, []) : [];
+    const dayMap = { 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
+    if (!Array.isArray(rawSlots) || !rawSlots.length) return [];
+
+    const normSec = (s) => {
+      const str = String(s || "").trim();
+      return /^\d+$/.test(str) ? String(Number(str)) : str;
+    };
+
+    //Collect unique (code, secRaw) pairs from stat row slots
+    const pairMap = new Map();
+    rawSlots.forEach((slot) => {
+      if (!slot) return;
+      if (!dayMap[Number(slot.day)]) return;
+      const subsec = String(slot.subsec || "").trim();
+      const dashIdx = subsec.indexOf("-");
+      const code = dashIdx >= 0 ? subsec.slice(0, dashIdx).trim() : subsec || "";
+      const secRaw = dashIdx >= 0 ? subsec.slice(dashIdx + 1).trim() : "01";
+      if (!code) return;
+      const key = `${code}|${normSec(secRaw)}`;
+      if (!pairMap.has(key)) pairMap.set(key, { code, secRaw, secNorm: normSec(secRaw) });
+    });
+
+    //Fetch subjek_seksyen for course name, student count, lecturer name, and exact seksyen format
+    const sectionMetaMap = {};
+    if (sem && sem.sesi) {
+      const seksyenRows = await this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
+        this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester }).catch(() => [])
+      ).catch(() => []);
+
+      if (Array.isArray(seksyenRows)) {
+        seksyenRows.forEach((course) => {
+          if (!course || !course.kod_subjek) return;
+          const code = String(course.kod_subjek).trim();
+          const cName = String(course.nama_subjek || "").trim();
+          const secList = Array.isArray(course.seksyen_list) ? course.seksyen_list : [];
+          secList.forEach((sec) => {
+            if (!sec) return;
+            const rawSeksyen = String(sec.seksyen ?? "").trim();
+            const rawName = typeof sec.pensyarah === "string"
+              ? sec.pensyarah
+              : (sec.pensyarah && (sec.pensyarah.nama || sec.pensyarah.pensyarah)) || "";
+            sectionMetaMap[`${code}|${normSec(rawSeksyen)}`] = {
+              rawSeksyen,
+              courseName: cName,
+              studentsCount: sec.bil_pelajar !== undefined ? Number(sec.bil_pelajar) : null,
+              lecturer: String(rawName || "").trim()
+            };
+          });
+        });
+      }
     }
+
+    //Fetch jadual_subjek per unique (code, section) to get real venue details
+    const venueBySlotKey = {};
+    const venueByDayKey = {};
+    const venueBySecKey = {};
+    if (sem && sem.sesi && pairMap.size > 0) {
+      await Promise.all(
+        Array.from(pairMap.values()).map(async ({ code, secRaw, secNorm }) => {
+          const meta = sectionMetaMap[`${code}|${secNorm}`];
+          const secCandidates = Array.from(
+            new Set([meta && meta.rawSeksyen, secRaw, secNorm].filter(Boolean))
+          );
+
+          let jadualSlots = [];
+          for (const candSec of secCandidates) {
+            const rows = await this.cachedFetch(
+              `jadual_subjek_${sem.sesi}_${sem.semester}_${code}_${candSec}`,
+              () =>
+                this.getJson("", {
+                  entity: "jadual_subjek",
+                  sesi: sem.sesi,
+                  semester: sem.semester,
+                  kod_subjek: code,
+                  seksyen: candSec
+                }).catch(() => [])
+            ).catch(() => []);
+            if (Array.isArray(rows) && rows.length) {
+              jadualSlots = rows;
+              break;
+            }
+          }
+
+          jadualSlots.forEach((js) => {
+            const dKey = this.mapTtmsDayToKey(js.hari);
+            const hr = this.mapTtmsSlotToHour(js.masa);
+            const vInfo = this.extractVenueFromSlot(js);
+            venueBySlotKey[`${code}|${secNorm}|${dKey}|${hr}`] = vInfo;
+            if (vInfo.venue !== "TBA") {
+              if (!venueByDayKey[`${code}|${secNorm}|${dKey}`]) {
+                venueByDayKey[`${code}|${secNorm}|${dKey}`] = vInfo;
+              }
+              if (!venueBySecKey[`${code}|${secNorm}`]) {
+                venueBySecKey[`${code}|${secNorm}`] = vInfo;
+              }
+            }
+          });
+        })
+      );
+    }
+
+    const palette = ["#D7E8FF", "#F6D7FF", "#DFF5D8", "#FFE8C2", "#FFD9DB"];
+    const courseColorIdx = {};
+    let nextColor = 0;
+
+    const slotBlocks = [];
+    rawSlots.forEach((slot, idx) => {
+      if (!slot) return;
+      const dayKey = dayMap[Number(slot.day)];
+      if (!dayKey) return;
+      const startHour = this.mapTtmsSlotToHour(slot.time);
+      const subsec = String(slot.subsec || "").trim();
+      const dashIdx = subsec.indexOf("-");
+      const code = dashIdx >= 0 ? subsec.slice(0, dashIdx).trim() : subsec || "COURSE";
+      const secRaw = dashIdx >= 0 ? subsec.slice(dashIdx + 1).trim() : "01";
+      const secNorm = normSec(secRaw);
+      const secPad = /^\d+$/.test(secRaw) ? secRaw.padStart(2, "0") : secRaw;
+
+      const meta = sectionMetaMap[`${code}|${secNorm}`];
+      const courseName = (meta && meta.courseName) || (subjekRows && subjekRows[code]) || code;
+      const vInfo =
+        venueBySlotKey[`${code}|${secNorm}|${dayKey}|${startHour}`] ||
+        venueByDayKey[`${code}|${secNorm}|${dayKey}`] ||
+        venueBySecKey[`${code}|${secNorm}`] ||
+        { venue: "TBA", venueName: "", venueCode: "" };
+
+      if (courseColorIdx[code] === undefined) {
+        courseColorIdx[code] = nextColor++;
+      }
+
+      slotBlocks.push({
+        id: `${code}-${secPad}-${dayKey}-${startHour}-${idx}`,
+        day: dayKey,
+        startHour,
+        durationHours: 1,
+        code,
+        title: `${code} ${courseName}`.trim(),
+        courseName,
+        section: `Section ${secPad}`,
+        studentsCount: meta ? meta.studentsCount : null,
+        lecturer: (meta && meta.lecturer) || String(targetRow.nama || targetRow.name || "").trim(),
+        venue: vInfo.venue,
+        venueName: vInfo.venueName,
+        venueCode: vInfo.venueCode,
+        sesi: sem ? sem.sesi : "",
+        semester: sem ? sem.semester : "",
+        color: palette[courseColorIdx[code] % palette.length]
+      });
+    });
+
+    return this.mergeConsecutiveSlots(slotBlocks);
+  },
+
+  /*Resolves personal timetable blocks for Student/Lecturer, including live-preview fallback.
+  For Lecturer preview accounts, picks the preview lecturer ID via `stats.find(hasWeekdayHours)`
+  and feeds that `no_pekerja` into `getTimetable("Lecturer", resolvedId)` for full venue/student details.*/
+  async resolvePersonalTimetable(role) {
     const session = auth.getSession();
     const isLecturer = role === "Lecturer";
     const userId = String((isLecturer ? session.staffNo || session.username : session.username) || "").trim();
@@ -1731,133 +1893,133 @@ const api = {
       (session.role && session.role !== role) ||
       looksWrongRoleId;
 
-    try {
-      const sem = await this.getActiveSessionSemester();
-      if (!sem || !sem.sesi) {
-        throw new Error("Missing active semester");
-      }
+    const sem = await this.getActiveSessionSemester();
+    if (!sem || !sem.sesi) {
+      throw new Error("Missing active semester");
+    }
 
-      let blocks = [];
-      let resolvedId = userId;
-      let isLivePreview = false;
+    let blocks = [];
+    let resolvedId = userId;
+    let isLivePreview = false;
 
-      if (userId && !demoIds.includes(userId) && !looksWrongRoleId) {
-        blocks = await this.getTimetable(role, userId);
-        if (!Array.isArray(blocks)) blocks = [];
-      }
+    if (userId && !demoIds.includes(userId) && !looksWrongRoleId) {
+      blocks = await this.getTimetable(role, userId);
+      if (!Array.isArray(blocks)) blocks = [];
+    }
 
-      //If using Demo/Admin/role-switched account (or `pensyarah_subjek` returned no rows for a lecturer),
-      //derive real Mon-Fri blocks directly from live TTMS (`stat_lecturers_dayhours` + `subjek` for Lecturer,
-      //`pelajar` + `getTimetable` for Student). Zero hardcoded data.
-      if (!blocks.length && (isPreviewAccount || isLecturer)) {
-        if (isLecturer) {
-          const [stats, subjekRows] = await Promise.all([
-            this.cachedFetch(
-              `preview_stat_lecturers_${sem.sesi}_${sem.semester}`,
-              () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi: sem.sesi, semester: sem.semester })
-            ),
-            this.cachedFetch(
-              `subjek_map_${sem.sesi}_${sem.semester}`,
-              async () => {
-                const rows = await this.getJson("", { entity: "subjek", sesi: sem.sesi, semester: sem.semester });
-                const map = {};
-                if (Array.isArray(rows)) {
-                  rows.forEach((s) => {
-                    if (s && s.kod_subjek) map[String(s.kod_subjek).trim()] = String(s.nama_subjek || s.kod_subjek).trim();
-                  });
-                }
-                return map;
+    //If using Demo/Admin/role-switched account (or `pensyarah_subjek` returned no rows for a lecturer),
+    //resolve a real Mon-Fri ID from live TTMS (`stat_lecturers_dayhours` for Lecturer, `pelajar` for Student)
+    //and feed it into `getTimetable()` for full venue/student details.
+    if (!blocks.length && (isPreviewAccount || isLecturer)) {
+      if (isLecturer) {
+        const stats = await this.cachedFetch(
+          `preview_stat_lecturers_${sem.sesi}_${sem.semester}`,
+          () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi: sem.sesi, semester: sem.semester })
+        );
+
+        if (Array.isArray(stats) && stats.length) {
+          const matchesRow = (r) =>
+            r && String(r.no_pekerja || r.id || "").trim() === userId;
+          const hasWeekdayHours = (r) => {
+            if (!r || !(r.no_pekerja || r.id)) return false;
+            const sum =
+              Number(r.mon || 0) +
+              Number(r.tue || 0) +
+              Number(r.wed || 0) +
+              Number(r.thu || 0) +
+              Number(r.fri || 0);
+            if (sum > 0) return true;
+            const slots = r.jsonstr_dtseq ? this.parseJsonField(r.jsonstr_dtseq, []) : [];
+            return Array.isArray(slots) && slots.some((s) => s && Number(s.day) >= 2 && Number(s.day) <= 6);
+          };
+
+          let targetRow = (!isPreviewAccount || !looksWrongRoleId) ? stats.find(matchesRow) : null;
+          if ((!targetRow || !hasWeekdayHours(targetRow)) && isPreviewAccount) {
+            targetRow = stats.find(hasWeekdayHours);
+            if (targetRow) isLivePreview = true;
+          }
+
+          if (targetRow) {
+            resolvedId = String(targetRow.no_pekerja || targetRow.id || resolvedId).trim();
+            if (resolvedId) {
+              const liveBlocks = await this.getTimetable("Lecturer", resolvedId);
+              if (Array.isArray(liveBlocks) && liveBlocks.length) {
+                blocks = liveBlocks;
               }
-            ).catch(() => ({}))
-          ]);
-
-          if (Array.isArray(stats) && stats.length) {
-            const matchesRow = (r) =>
-              r && String(r.no_pekerja || r.id || "").trim() === userId;
-            const hasWeekdayHours = (r) => {
-              if (!r || !(r.no_pekerja || r.id)) return false;
-              const sum =
-                Number(r.mon || 0) +
-                Number(r.tue || 0) +
-                Number(r.wed || 0) +
-                Number(r.thu || 0) +
-                Number(r.fri || 0);
-              if (sum > 0) return true;
-              const slots = r.jsonstr_dtseq ? this.parseJsonField(r.jsonstr_dtseq, []) : [];
-              return Array.isArray(slots) && slots.some((s) => s && Number(s.day) >= 2 && Number(s.day) <= 6);
-            };
-
-            let targetRow = (!isPreviewAccount || !looksWrongRoleId) ? stats.find(matchesRow) : null;
-            if ((!targetRow || !hasWeekdayHours(targetRow)) && isPreviewAccount) {
-              targetRow = stats.find(hasWeekdayHours);
-              if (targetRow) isLivePreview = true;
             }
-
-            if (targetRow) {
-              resolvedId = String(targetRow.no_pekerja || targetRow.id || resolvedId).trim();
-              const rawSlots = targetRow.jsonstr_dtseq ? this.parseJsonField(targetRow.jsonstr_dtseq, []) : [];
-              const dayMap = { 2: "mon", 3: "tue", 4: "wed", 5: "thu", 6: "fri" };
-              const slotBlocks = [];
-              if (Array.isArray(rawSlots)) {
-                rawSlots.forEach((slot, idx) => {
-                  if (!slot) return;
-                  const dayKey = dayMap[Number(slot.day)];
-                  if (!dayKey) return;
-                  const startHour = this.mapTtmsSlotToHour(slot.time);
-                  const subsec = String(slot.subsec || "").trim();
-                  const dashIdx = subsec.indexOf("-");
-                  const code = dashIdx >= 0 ? subsec.slice(0, dashIdx).trim() : subsec || "COURSE";
-                  const secRaw = dashIdx >= 0 ? subsec.slice(dashIdx + 1).trim() : "01";
-                  const secPad = /^\d+$/.test(secRaw) ? secRaw.padStart(2, "0") : secRaw;
-                  const courseName = (subjekRows && subjekRows[code]) || code;
-                  slotBlocks.push({
-                    id: `${code}-${secPad}-${dayKey}-${startHour}-${idx}`,
-                    day: dayKey,
-                    startHour,
-                    durationHours: 1,
-                    code,
-                    title: `${code} ${courseName}`.trim(),
-                    courseName,
-                    section: `Section ${secPad}`,
-                    venue: "TBA"
-                  });
-                });
-              }
-              blocks = this.mergeConsecutiveSlots(slotBlocks);
+            if (!blocks.length) {
+              const subjekRows = await this.cachedFetch(
+                `subjek_map_${sem.sesi}_${sem.semester}`,
+                async () => {
+                  const rows = await this.getJson("", { entity: "subjek", sesi: sem.sesi, semester: sem.semester });
+                  const map = {};
+                  if (Array.isArray(rows)) {
+                    rows.forEach((s) => {
+                      if (s && s.kod_subjek) map[String(s.kod_subjek).trim()] = String(s.nama_subjek || s.kod_subjek).trim();
+                    });
+                  }
+                  return map;
+                }
+              ).catch(() => ({}));
+              blocks = await this.buildLecturerBlocksFromStatRow(targetRow, sem, subjekRows);
             }
           }
-        } else {
-          let adminSid = session.adminSessionId || (await this.refreshAdminSession());
-          if (adminSid) {
-            const students = await this.cachedFetch(
-              `preview_students_${sem.sesi}_${sem.semester}`,
-              () =>
-                this.getJson("", {
-                  entity: "pelajar",
-                  session_id: adminSid,
-                  sesi: sem.sesi,
-                  semester: sem.semester,
-                  limit: 25,
-                  offset: 0
-                })
-            );
-            if (Array.isArray(students)) {
-              const candidates = students.filter((s) => s && s.no_matrik && Number(s.bil_subjek || 0) > 0);
-              for (let i = 0; i < Math.min(candidates.length, 5); i++) {
-                const candId = String(candidates[i].no_matrik).trim();
-                const candBlocks = (await this.getTimetable("Student", candId)) || [];
-                if (candBlocks.length > 0) {
-                  resolvedId = candId;
-                  blocks = candBlocks;
-                  isLivePreview = true;
-                  break;
-                }
+        }
+      } else {
+        let adminSid = session.adminSessionId || (await this.refreshAdminSession());
+        if (adminSid) {
+          const students = await this.cachedFetch(
+            `preview_students_${sem.sesi}_${sem.semester}`,
+            () =>
+              this.getJson("", {
+                entity: "pelajar",
+                session_id: adminSid,
+                sesi: sem.sesi,
+                semester: sem.semester,
+                limit: 25,
+                offset: 0
+              })
+          );
+          if (Array.isArray(students)) {
+            const candidates = students.filter((s) => s && s.no_matrik && Number(s.bil_subjek || 0) > 0);
+            for (let i = 0; i < Math.min(candidates.length, 5); i++) {
+              const candId = String(candidates[i].no_matrik).trim();
+              const candBlocks = (await this.getTimetable("Student", candId)) || [];
+              if (candBlocks.length > 0) {
+                resolvedId = candId;
+                blocks = candBlocks;
+                isLivePreview = true;
+                break;
               }
             }
           }
         }
       }
+    }
 
+    return { blocks, resolvedId, isLivePreview, sem };
+  },
+
+  /*Personal Timetable with live-preview fallback for Student / Lecturer.
+  Used in: TimetablePage.js, HomePage.js*/
+  async getPersonalTimetable(role) {
+    if (!this.baseUrl || role === "Admin") return null;
+    const { blocks } = await this.resolvePersonalTimetable(role);
+    return blocks;
+  },
+
+  /*US015: Personal Timetable & Workload Analysis (Student / Lecturer)
+  Always fetches live TTMS data via `resolvePersonalTimetable()`.
+  If previewing with a Demo/Admin account (no personal classes in TTMS),
+  resolves a real active Student/Lecturer ID directly from live TTMS instead of hardcoded data.
+  Used in: AnalysisPage.js (Personal Workload Analysis - US015)*/
+  async getPersonalWorkloadAnalysis(role) {
+    if (!this.baseUrl) {
+      throw new Error("Unable to load workload analysis at the moment, please try again later");
+    }
+
+    try {
+      const { blocks, resolvedId, isLivePreview, sem } = await this.resolvePersonalTimetable(role);
       return this.calculatePersonalWorkload(blocks, role, {
         sesi: sem.sesi,
         semester: sem.semester,

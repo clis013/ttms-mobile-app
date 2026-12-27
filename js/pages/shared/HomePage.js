@@ -531,11 +531,11 @@ export default {
         this.currentRole === "Lecturer"
           ? session.staffNo || session.username
           : session.username;
-      if (!userId) return;
+      if (!userId && session.role === this.currentRole) return;
 
       this.loadingTimetable = true;
       try {
-        const remoteSchedule = await api.getTimetable(this.currentRole, userId);
+        const remoteSchedule = await api.getPersonalTimetable(this.currentRole);
         // Adopt live schedule only when actual TTMS records exist; otherwise keep sample fallback
         if (Array.isArray(remoteSchedule) && remoteSchedule.length > 0) {
           this.rawTimetable = remoteSchedule;
