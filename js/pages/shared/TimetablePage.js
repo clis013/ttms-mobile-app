@@ -3,19 +3,16 @@ import auth from "../../services/auth.js";
 import ClassDetailModal from "../../components/ClassDetailModal.js";
 
 /**
- * TimetablePage.js — FRONTEND VIEW (Options API: Personal & Faculty-Wide Timetables)
+ * TimetablePage.js — FRONTEND VIEW (Personal & Faculty-Wide Timetables)
  * -----------------------------------------------------------------------------
  * Renders two role-based timetable experiences connected to live TTMS APIs:
  *  - Student & Lecturer (US003):
- *      • "Your Schedule" header + burnt-amber Weekly/Daily dropdown pill (+ PDF export)
- *      • Stacked dateNum / day headers (e.g. 14 Mon .. 18 Fri for 17/12 test week)
- *      • Left 8:00–19:00 time column on warm ivory canvas + 5 separate white day strips
- *      • Pastel class blocks showing Course Name, short Section (Sec XX), and Venue
- *      • Tap any block -> centered Class Detail modal
- *  - Admin (Faculty-Wide Timetable, US005):
- *      • Step 1: Select a programme (`kod_kursus`) from live `api.getCurriculums()`
+ *      • show timetable in Weekly/Daily view, dropdown pill to switch between (+ PDF export)
+ *      • showing Course Name, short Section (Sec XX), and Venue
+ *      • tap any block to show class detail
+ *  - Admin (Faculty-Wide Timetable, US004):
+ *      • Step 1: Select a programme (`kod_kursus`) from `api.getCurriculums()`
  *      • Step 2: Inspect the programme's active semester weekly timetable (default Year 1)
- *                matched against TTMS curriculum, with a top-right Year dropdown pill
  */
 export default {
   name: "TimetablePage",
@@ -197,10 +194,7 @@ export default {
     }
   },
   methods: {
-    /**
-     * Positions overlapping events on the same day into side-by-side lanes;
-     * single non-overlapping classes span 100% of the white column strip.
-     */
+    // Positions normal and overlapping events time block
     layoutDayLanes(rawList) {
       const list = rawList.slice().sort((a, b) => a.startHour - b.startHour);
       const positioned = [];
@@ -317,6 +311,7 @@ export default {
       this.selectedDayIndex = (this.selectedDayIndex + 1) % this.weekDays.length;
     },
 
+    // switch between daily and weekly view
     selectViewMode(mode) {
       this.viewMode = mode;
       this.menuOpen = false;
@@ -357,8 +352,8 @@ export default {
           this.currentRole === "Lecturer"
             ? session.staffNo || session.username
             : session.username;
-        if (!userId) return;
-        const remoteTt = await api.getTimetable(this.currentRole, userId);
+        if (!userId && session.role === this.currentRole) return;
+        const remoteTt = await api.getPersonalTimetable(this.currentRole);
         if (Array.isArray(remoteTt) && (remoteTt.length > 0 || session.role === this.currentRole)) {
           if (this.currentRole === "Lecturer") this.lecturerEvents = remoteTt;
           else this.studentEvents = remoteTt;
@@ -863,7 +858,7 @@ export default {
                 <span class="ui-modal-code-badge">{{ selectedClassEvent.venueCode || '-' }}</span>
               </span>
             </div>
-            <div v-if="selectedClassEvent.lecturer" class="ui-modal-meta-row">
+            <div v-if="currentRole !== 'Lecturer' && selectedClassEvent.lecturer" class="ui-modal-meta-row">
               <span class="ui-modal-meta-label">Lecturer</span>
               <span class="ui-modal-meta-value">{{ selectedClassEvent.lecturer }}</span>
             </div>

@@ -82,10 +82,6 @@ export default {
     }
   },
   mounted() {
-    // CURRENT: Admin-only directory (guarded in app.js) showing sample `students` with search & filters.
-    // WHAT TO CHANGE (SinQi):
-    //   1. Implement `api.getStudents()` using `?entity=pelajar&session_id={adminSessionId}&limit=1000&offset=0`.
-    //   2. Add a Student Timetable view/button when clicking a student card using `?entity=pelajar_subjek&no_matrik={id}` -> `?entity=jadual_subjek`.
     Promise.all([
       api.getStudents(),
       api.getCurriculums()
@@ -101,7 +97,7 @@ export default {
     });
   },
   methods: {
-    // Opens/closes each dropdown (closing the other one so menus never overlap)
+    // Opens/closes each dropdown (closing the other one so one selected in same dropdown)
     toggleCurriculumMenu() {
       this.curriculumMenuOpen = !this.curriculumMenuOpen;
       this.yearMenuOpen = false;
@@ -149,6 +145,7 @@ export default {
       this.selectedStudent = null;
     },
 
+    // loop through all weekday to get class time in that day
     eventsForDay(dayKey) {
       return this.sampleTimetable.filter((item) => item.day === dayKey);
     },

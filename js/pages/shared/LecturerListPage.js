@@ -1,12 +1,12 @@
 import api from "../../services/api.js";
 
 /**
- * FILE PURPOSE: Shared Lecturer List Page (Options API for Student, Lecturer, and Admin).
- * - Opened from the "Lecturer" quick button on the Home page.
- * - Fetches live lecturers from `api.getLecturers()` (`?entity=pensyarah`).
- * - Displays flush-left geometric profile illustration + Lecturer Name,
+ * FILE PURPOSE: Lecturer List Page
+ * - Opened from the "Lecturer" button on the Home page.
+ * - Fetches lecturers from `api.getLecturers()` (`?entity=pensyarah`).
+ * - Displays cards with profile picture, lecturer name,
  *   number of subjects, number of sections, and number of students taught.
- * - Tapping a card opens `LecturerDetailPage` with taught subject/section breakdown + weekly schedule.
+ * - Tapping a card opens Lecturer Detail Page.
  */
 export default {
   name: "LecturerListPage",
@@ -67,6 +67,7 @@ export default {
       });
     }
   },
+  // fetch matching lecturers
   async mounted() {
     this.loading = true;
     this.errorMessage = "";
@@ -101,6 +102,7 @@ export default {
     }
   },
   methods: {
+    // filter menu functions
     selectFilter(value) {
       this.selectedFilter = value;
       this.filterMenuOpen = false;
@@ -112,6 +114,7 @@ export default {
       this.filterMenuOpen = false;
     },
 
+    // workload button function
     openWorkload(lecturer) {
       this.$emit("navigate", {
         name: "analysis",
@@ -123,6 +126,7 @@ export default {
       });
     },
 
+    // navigate to lecturer detail page
     openLecturer(lecturer) {
       this.$emit("navigate", {
         name: "lecturer-detail",

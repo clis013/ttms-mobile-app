@@ -1,13 +1,5 @@
 import api from "../../services/api.js";
 
-/**
- * StudentDensityPanel.js — Admin Student Density Analysis (US018)
- * -----------------------------------------------------------------------------
- * Self-contained Options API component rendered inside AnalysisPage's "Student" tab.
- * Fetches live `stat_students_dayhours` data via `api.getStudentDensityAnalysis()`,
- * supports Day + Time Slot filtering, Google Charts ColumnChart visualization,
- * and expandable time slot cards with a connected Mon-Fri metric strip.
- */
 export default {
   name: "StudentDensityPanel",
   data() {
@@ -34,6 +26,7 @@ export default {
     };
   },
   computed: {
+    // Pick which data to show
     activeDensity() {
       if (!this.studentDensity) {
         return {
@@ -87,6 +80,7 @@ export default {
         semester: this.studentDensity.semester || ""
       };
     },
+    // Build for the time-slot buttons
     densitySlotOptions() {
       const slots = this.activeDensity.slots || [];
       const opts = [{ value: "ALL", label: "All Slots" }];
@@ -95,6 +89,7 @@ export default {
       }
       return opts;
     },
+    // Filter by chosen slot
     filteredDensitySlots() {
       const slots = this.activeDensity.slots || [];
       if (this.adminDensitySlot === "ALL") return slots;
@@ -106,9 +101,11 @@ export default {
       }
       return out;
     },
+    // Check if a filter is on
     hasActiveDensityFilter() {
       return this.adminDensityDay !== "ALL" || this.adminDensitySlot !== "ALL";
     },
+    // Make filter button text
     activeDensityFilterBadge() {
       const parts = [];
       if (this.adminDensityDay !== "ALL") parts.push(this.adminDensityDay);
@@ -124,11 +121,13 @@ export default {
       }
       return parts.join(" · ");
     },
+    // Make a title
     chartTitle() {
       return this.adminDensityDay === "ALL"
         ? "Weekly Students by Hour"
         : `Students on Campus (${this.adminDensityDay})`;
     },
+    // Prepares the chart bars
     fallbackBars() {
       const slots = this.filteredDensitySlots;
       let max = 1;
@@ -172,9 +171,11 @@ export default {
     }
   },
   methods: {
+    // Open or close the hour card
     toggleDensitySlot(slotKey) {
       this.selectedDensitySlotKey = this.selectedDensitySlotKey === slotKey ? null : slotKey;
     },
+    // Splits every hour for the students by day
     getSlotDayMetrics(slot) {
       const map = {};
       const raw = (slot && slot.dayBreakdown) || [];
@@ -219,6 +220,7 @@ export default {
       }
       return out;
     },
+    // Fetch data from the server
     loadStudentDensity(forceRefresh) {
       const shouldRefresh = Boolean(forceRefresh);
       this.densityLoading = true;
@@ -240,6 +242,7 @@ export default {
           this.$nextTick(() => this.drawChart());
         });
     },
+    // Draw the bar chart
     drawChart() {
       const el = this.$refs.chartBox;
       if (!el || this.densityLoading || this.densityError || !this.activeDensity.hasClasses) {
