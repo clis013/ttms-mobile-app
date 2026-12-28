@@ -33,6 +33,7 @@
 }
 
 .prof-info {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -41,9 +42,13 @@
 
 .prof-name {
   margin: 0;
-  font-size: calc(19 * var(--u));
+  font-size: calc(17.5 * var(--u));
   font-weight: 700;
+  line-height: 1.25;
   letter-spacing: 0.01em;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .prof-meta-list {

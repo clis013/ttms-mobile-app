@@ -68,8 +68,8 @@
         <venue-list-page v-else-if="route.name === 'venues'" ref="venueListPage"></venue-list-page>
 
         <analysis-page v-else-if="route.name === 'analysis'" :current-role="currentRole" :route-params="route.params"
-          :clash-report="clashReport" :clash-loading="clashLoading" :clash-error="clashError" :
-          clash-demo-mode="clashDemoMode" @refresh-clashes="runClashScan(true)"
+          :clash-report="clashReport" :clash-loading="clashLoading" :clash-error="clashError"
+          :clash-demo-mode="clashDemoMode" @refresh-clashes="runClashScan(true)"
           @toggle-clash-demo="toggleClashDemo"></analysis-page>
 
         <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"

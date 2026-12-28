@@ -219,6 +219,7 @@ export default {
               String(c.students)
             ]);
           });
+          const maxStudents = Math.max(...currentItems.map((c) => Number(c.students) || 0), 0);
           const data = window.google.visualization.arrayToDataTable(rows);
           const chart = new window.google.visualization.BarChart(container);
           chart.draw(data, {
@@ -227,7 +228,11 @@ export default {
             backgroundColor: "transparent",
             legend: { position: "none" },
             chartArea: { left: 72, right: 28, top: 10, bottom: 24 },
-            hAxis: { minValue: 0 }
+            hAxis: {
+              minValue: 0,
+              viewWindow: maxStudents === 0 ? { min: 0, max: 5 } : { min: 0 },
+              format: "0"
+            }
           });
           this.chartReady = true;
         });

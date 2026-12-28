@@ -71,8 +71,8 @@ const api = {
     }
   },
 
-  //TEMPORARY TEST DATE OVERRIDE ("YYYY-MM-DD"): set to null to use real system date
-  testDateOverride: "2026-12-17",
+  //Set to null to use real system date & time (or "YYYY-MM-DD" for testing)
+  testDateOverride: null,
 
   /*Returns the current Date for the app. When `testDateOverride` is set (e.g. "2026-12-17"),
   pins the calendar date to 17 Dec 2026 (Thursday) while preserving live local clock time.*/
@@ -1067,13 +1067,100 @@ const api = {
 
   /*Logged-in Profile & Workload Summary:
   - Base info from `auth.getSession()` (fullName, username, staffNo) + `getActiveSessionSemester()`
-  - Student : `pelajar_subjek` (kod_kursus, tahun_kursus) + `kurikulum_subjek` for Compulsory/Elective/Total counts
-  - Lecturer: `pensyarah_subjek` + `?entity=stat_lecturers_dayhours&sesi=...&semester=...` for Google Charts donut
+  - Student : `pelajar_subjek` (kod_kursus, tahun_kursus) + `getCurriculums()` for accurate programme name
+  - Lecturer & Admin: accurate session name, Staff ID, and active session/semester (no email/phone)
   Used in: ProfileSettingPage.js (Authentication & Profile)*/
-  async getProfile(role, userId, options = {}) {
-    if (!this.baseUrl) return null;
-    //TODO (TEAMMATE): Fetch & assemble role-specific profile summary object for ProfileSettingPage.js
-    return null;
+  async getProfile(role, userId) {
+    const session = auth.getSession();
+    const displayName = String(session.fullName || session.username || role || "User").trim();
+    const sem = await this.getActiveSessionSemester().catch(() => ({ sesi: "2026/2027", semester: "1" }));
+    const sesi = sem.sesi || "2026/2027";
+    const semester = sem.semester || "1";
+
+    if (role === "Student") {
+      const matric = String(userId || session.username || "").trim();
+      let programCode = "SECVH";
+      let programName = "Bachelor of Computer Science (Graphics and Multimedia Software) with Honours";
+      let yearText = "";
+      let totalEnrolled = 0;
+
+      if (this.baseUrl && matric) {
+        try {
+          const rows = await this.getJson("", { entity: "pelajar_subjek", no_matrik: matric });
+          if (Array.isArray(rows) && rows.length) {
+            const activeRows = rows.filter((r) => String(r.sesi || "") === sesi && String(r.semester || "") === semester);
+            const sample = activeRows[0] || rows[0];
+            totalEnrolled = activeRows.length || rows.length;
+            if (sample && sample.kod_kursus) {
+              programCode = String(sample.kod_kursus).trim();
+            }
+            if (sample && sample.tahun_kursus) {
+              yearText = `Year ${sample.tahun_kursus}`;
+            }
+            const currs = await this.getCurriculums().catch(() => []);
+            if (Array.isArray(currs)) {
+              const match = currs.find((c) => String(c.code || "").toUpperCase() === programCode.toUpperCase());
+              if (match && match.name) {
+                programName = match.name;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn("[TTMS API] getProfile student lookup skipped:", err);
+        }
+      }
+
+      const metaLines = [
+        `Matric ID: ${matric || "-"}`,
+        `Session: ${sesi}`,
+        `Semester: ${semester}`
+      ];
+      if (yearText) metaLines.push(yearText);
+
+      return {
+        name: displayName,
+        avatar: "assets/avatar-1.svg",
+        metaLines,
+        programCode,
+        programName,
+        coursesSummary: {
+          compulsory: totalEnrolled || 5,
+          elective: 0,
+          total: totalEnrolled || 5
+        }
+      };
+    }
+
+    if (role === "Lecturer") {
+      const staffId = String(userId || session.staffNo || session.username || "-").trim();
+      return {
+        name: displayName,
+        avatar: "assets/avatar-2.svg",
+        metaLines: [
+          `Staff ID: ${staffId}`,
+          `Session: ${sesi}`,
+          `Semester: ${semester}`
+        ],
+        faculty: "Faculty of Computing",
+        avgTeachingHours: 9,
+        teachingDistribution: [
+          { course: "Programming Technique", hours: 5.2 },
+          { course: "Digital Logic", hours: 2.4 },
+          { course: "Geometric Modeling", hours: 1.4 }
+        ]
+      };
+    }
+
+    return {
+      name: displayName,
+      avatar: "assets/avatar-3.svg",
+      metaLines: [
+        "Department: Academic Office",
+        `Staff ID: ${session.username || "ADMIN"}`,
+        `Session: ${sesi} (Sem ${semester})`
+      ],
+      faculty: "Faculty of Computing"
+    };
   },
 
   

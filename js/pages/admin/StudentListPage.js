@@ -268,20 +268,14 @@ export default {
       <!-- Student Cards -->
       <div v-else-if="filteredStudents.length" class="lec-list">
         <button
-          v-for="student in filteredStudents"
+          v-for="(student, idx) in filteredStudents"
           :key="student.id"
           type="button"
           class="lec-card lec-card-flush"
           @click="selectStudent(student)"
         >
-          <div class="lec-photo-box" :style="{ backgroundColor: student.bgTint }" aria-hidden="true">
-            <svg class="lec-photo-svg" viewBox="0 0 92 108" preserveAspectRatio="xMidYMid slice" fill="none">
-              <rect x="0" y="0" width="92" height="108" :fill="student.bgTint" />
-              <circle cx="46" cy="40" r="16" fill="#DFB294" />
-              <path d="M29 38C29 26 37 20 46 20C55 20 63 26 63 38C60 32 54 30 46 30C38 30 32 32 29 38Z" :fill="student.hairColor" />
-              <path d="M18 108C18 79 30 66 46 66C62 66 74 79 74 108H18Z" :fill="student.shirtColor" />
-              <path d="M38 66L46 80L54 66" fill="#FFFDF8" />
-            </svg>
+          <div class="lec-photo-box" aria-hidden="true">
+            <img :src="'assets/avatar-' + ((idx % 3) + 1) + '.svg'" alt="" class="lec-photo-svg" loading="lazy" />
           </div>
 
           <div class="lec-card-info">

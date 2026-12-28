@@ -48,6 +48,9 @@ export default {
       if (route === "analysis") {
         return "assets/analysis.png";
       }
+      if (route === "profile") {
+        return this.isActive("profile") ? "assets/profileHover.png" : "assets/profile.png";
+      }
       return null;
     },
 
@@ -74,7 +77,10 @@ export default {
           :src="getIconSrc(item.route)"
           :alt="item.label"
           class="bottom-nav-icon"
-          :class="{ 'nav-analysis-icon': item.route === 'analysis' }"
+          :class="{
+            'nav-analysis-icon': item.route === 'analysis',
+            'nav-profile-icon': item.route === 'profile'
+          }"
         />
 
         <svg

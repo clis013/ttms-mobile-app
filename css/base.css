@@ -249,6 +249,10 @@ button {
   opacity: 1;
 }
 
+.nav-profile-icon {
+  filter: brightness(0) saturate(100%) invert(78%) sepia(43%) saturate(1050%) hue-rotate(332deg) brightness(103%) contrast(99%);
+}
+
 /* Avatar circle exact SVG r=17.5 -> 35x35 */
 .bottom-nav-avatar {
   width: calc(35 * var(--u));

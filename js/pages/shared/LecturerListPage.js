@@ -224,7 +224,7 @@ export default {
       <!-- Lecturer Cards -->
       <div v-else-if="filteredLecturers.length" class="lec-list">
         <div
-          v-for="lecturer in filteredLecturers"
+          v-for="(lecturer, idx) in filteredLecturers"
           :key="lecturer.id"
           role="button"
           tabindex="0"
@@ -232,14 +232,8 @@ export default {
           @click="openLecturer(lecturer)"
           @keydown.enter.prevent="openLecturer(lecturer)"
         >
-          <div class="lec-photo-box" :style="{ backgroundColor: lecturer.bgTint || '#1C7CE8' }" aria-hidden="true">
-            <svg class="lec-photo-svg" viewBox="0 0 92 108" preserveAspectRatio="xMidYMid slice" fill="none">
-              <rect x="0" y="0" width="92" height="108" :fill="lecturer.bgTint || '#1C7CE8'" />
-              <circle cx="46" cy="41" r="16" fill="#E6BDA0" />
-              <path d="M29.5 40C29.5 25.5 37 19.5 46 19.5C55 19.5 62.5 25.5 62.5 40C59.5 32.5 53.5 29.5 46 29.5C38.5 29.5 32.5 32.5 29.5 40Z" :fill="lecturer.hairColor || '#1F1D1C'" />
-              <path d="M18 108C18 79 30 66 46 66C62 66 74 79 74 108H18Z" :fill="lecturer.suitColor || lecturer.shirtColor || '#4A5A6A'" />
-              <polygon points="38.5,66 46,82 53.5,66" fill="#FFFFFF" />
-            </svg>
+          <div class="lec-photo-box" aria-hidden="true">
+            <img :src="'assets/avatar-' + ((idx % 3) + 1) + '.svg'" alt="" class="lec-photo-svg" loading="lazy" />
           </div>
 
           <div class="lec-card-info">

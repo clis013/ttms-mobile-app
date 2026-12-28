@@ -29,7 +29,7 @@ export default {
       profilesByRole: {
         Student: {
           name: "VERA SAM",
-          avatar: "assets/avatar-profile.jpg",
+          avatar: "assets/avatar-1.svg",
           metaLines: [
             "Session: 2026/2027",
             "Semester: 1",
@@ -45,13 +45,11 @@ export default {
           }
         },
         Lecturer: {
-          name: "Dr. Siti Aminah",
-          avatar: "assets/avatar-profile.jpg",
+          name: "Lecturer",
+          avatar: "assets/avatar-2.svg",
           metaLines: [
             "Session: 2026/2027",
-            "Semester: 1",
-            "Email: siti.aminah@utm.my",
-            "Phone No.: +607-553-2410"
+            "Semester: 1"
           ],
           faculty: "Faculty of Computing",
           avgTeachingHours: 9,
@@ -62,13 +60,11 @@ export default {
           ]
         },
         Admin: {
-          name: "VERA SAM",
-          avatar: "assets/avatar-profile.jpg",
+          name: "Admin",
+          avatar: "assets/avatar-3.svg",
           metaLines: [
             "Department: Academic Office",
-            "Staff ID: ADM01",
-            "Phone no.: +607-553-2001",
-            "Email: vera.admin@utm.my"
+            "Staff ID: ADMIN123"
           ],
           faculty: "Faculty of Computing"
         }
