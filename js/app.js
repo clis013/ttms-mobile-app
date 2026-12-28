@@ -17,7 +17,6 @@ import LecturerListPage from "./pages/shared/LecturerListPage.js";
 import LecturerDetailPage from "./pages/shared/LecturerDetailPage.js";
 import VenueListPage from "./pages/shared/VenueListPage.js";
 import AnalysisPage from "./pages/shared/AnalysisPage.js";
-import ProfileSettingPage from "./pages/shared/ProfileSettingPage.js";
 import StudentListPage from "./pages/admin/StudentListPage.js";
 
 //role labels for the floating button
@@ -37,13 +36,12 @@ const VALID_ROUTES = [
   "lecturer-detail",
   "students",
   "venues",
-  "analysis",
-  "profile"
+  "analysis"
 ];
 
-//Role-restricted routes (student page is only accessible by admin)
+//Role-restricted routes (student page is accessible by Admin and Lecturer)
 const ROLE_ONLY_ROUTES = {
-  students: ["Admin"]
+  students: ["Admin", "Lecturer"]
 };
 
 //back button mapping, which page the inner pages return back to when pressing "<"
@@ -71,7 +69,6 @@ const vueApp = Vue.createApp({  //create vue application
     LecturerDetailPage,
     VenueListPage,
     AnalysisPage,
-    ProfileSettingPage,
     StudentListPage
   },
 
@@ -93,6 +90,8 @@ const vueApp = Vue.createApp({  //create vue application
       currentRole,                                  //track active user role
       demoRoles: DEMO_ROLES,
       roleMenuOpen: false,                          //control floating role menu
+      profileModalOpen: false,                      //control header profile modal
+      profileData: null,                            //loaded profile details for modal
       clashReport: savedClashReport,                //store clash detection results
       clashLoading: false,                          //track if scanning is in progress
       clashError: "",                               //stores error message
@@ -115,6 +114,54 @@ const vueApp = Vue.createApp({  //create vue application
     //convert the current role into shortform 
     roleShortCode() {
       return ROLE_CODES[this.currentRole] || "STU";
+    },
+
+    //normalized profile data displayed inside the header Profile Modal
+    activeProfileModal() {
+      const session = auth.getSession();
+      const avatarByRole = {
+        Student: "assets/avatar-1.svg",
+        Lecturer: "assets/avatar-2.svg",
+        Admin: "assets/avatar-3.svg"
+      };
+      const loaded = this.profileData;
+      const name = (loaded && loaded.name) || session.fullName || session.username || this.currentRole;
+      const avatar = (loaded && loaded.avatar) || avatarByRole[this.currentRole] || "assets/avatar-1.svg";
+
+      const rows = [];
+      if (loaded && Array.isArray(loaded.metaLines)) {
+        loaded.metaLines.forEach((line) => {
+          const idx = String(line).indexOf(":");
+          if (idx > 0) {
+            rows.push({
+              label: line.slice(0, idx).trim(),
+              value: line.slice(idx + 1).trim()
+            });
+          } else if (line) {
+            rows.push({ label: "Year", value: line });
+          }
+        });
+      } else {
+        const idLabel = this.currentRole === "Student" ? "Matric ID" : "Staff ID";
+        const idVal = this.currentRole === "Lecturer"
+          ? (session.staffNo || session.username || "-")
+          : (session.username || "-");
+        rows.push({ label: idLabel, value: idVal });
+      }
+
+      if (this.currentRole === "Student" && loaded && loaded.programCode) {
+        rows.push({
+          label: "Programme",
+          value: loaded.programName ? `${loaded.programCode} — ${loaded.programName}` : loaded.programCode
+        });
+      } else if (this.currentRole !== "Student") {
+        rows.push({
+          label: "Faculty",
+          value: (loaded && loaded.faculty) || "Faculty of Computing"
+        });
+      }
+
+      return { name, avatar, rows };
     }
   },
 
@@ -234,10 +281,31 @@ const vueApp = Vue.createApp({  //create vue application
       this.navigate({ name: parent, params: this.route.params });
     },
 
+    //open top-right header profile modal and load live user profile & active session
+    async openProfileModal() {
+      this.roleMenuOpen = false;
+      this.profileModalOpen = true;
+      const session = auth.getSession();
+      const userId = this.currentRole === "Lecturer" ? (session.staffNo || session.username) : session.username;
+      try {
+        const remote = await api.getProfile(this.currentRole, userId);
+        if (remote) {
+          this.profileData = remote;
+        }
+      } catch (err) {
+        console.warn("[ProfileModal] Failed to load profile:", err);
+      }
+    },
+
+    closeProfileModal() {
+      this.profileModalOpen = false;
+    },
+
     //switches active role using the floating button
     switchRole(nextRole) {
       this.currentRole = nextRole;
       this.roleMenuOpen = false;
+      this.profileData = null;
       const session = auth.getSession();
       auth.setSession({
         ...session,
@@ -349,6 +417,8 @@ const vueApp = Vue.createApp({  //create vue application
     handleLogout() {
       this.isAuthenticated = false;
       this.roleMenuOpen = false;
+      this.profileModalOpen = false;
+      this.profileData = null;
       this.clashReport = null;
       this.clashLoading = false;
       this.clashError = "";

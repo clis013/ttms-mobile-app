@@ -17,7 +17,7 @@
 
 <body>
   <!-- vue app container: mobile view (402x874 ratio on desktop, full screen on phone) -->
-  <div id="app" class="app-shell">
+  <div id="app" class="app-shell" v-cloak>
     <!-- Hide the top header bar on login page -->
     <header v-if="route.name !== 'login'" class="app-header">
 
@@ -38,7 +38,13 @@
         <a href="#/home" class="brand-lockup" @click.prevent="navigate({ name: 'home' })">
           <img src="assets/TTMSLogo.png" alt="UTM Timetable System" class="brand-logo-img" />
         </a>
-        <div class="header-right"></div>
+        <div class="header-right">
+          <button type="button" class="header-profile-btn" aria-label="User Profile" title="User Profile"
+            @click="openProfileModal">
+            <img :src="profileModalOpen ? 'assets/profileHover.png' : 'assets/profile.png'" alt="Profile"
+              class="header-profile-icon nav-profile-icon" />
+          </button>
+        </div>
       </div>
     </header>
 
@@ -71,11 +77,39 @@
           :clash-report="clashReport" :clash-loading="clashLoading" :clash-error="clashError"
           :clash-demo-mode="clashDemoMode" @refresh-clashes="runClashScan(true)"
           @toggle-clash-demo="toggleClashDemo"></analysis-page>
-
-        <profile-setting-page v-else-if="route.name === 'profile'" :current-role="currentRole" @navigate="navigate"
-          @logout="handleLogout"></profile-setting-page>
       </div>
     </main>
+
+    <!-- User Profile & Logout Modal (opened from top-right header profile icon) -->
+    <div v-if="isAuthenticated && profileModalOpen" class="ui-modal-backdrop" @click.self="closeProfileModal">
+      <div class="ui-modal-card" role="dialog" aria-modal="true" aria-label="User Profile">
+        <div class="ui-modal-head">
+          <div class="header-profile-head">
+            <img :src="activeProfileModal.avatar" :alt="activeProfileModal.name" class="header-profile-avatar" />
+            <div class="header-profile-title-col">
+              <h2 class="ui-modal-title">{{ activeProfileModal.name }}</h2>
+              <span class="header-profile-role-pill">{{ currentRole }}</span>
+            </div>
+          </div>
+          <button type="button" class="ui-modal-close-btn" aria-label="Close User Profile" @click="closeProfileModal">
+            &times;
+          </button>
+        </div>
+
+        <div class="ui-modal-body">
+          <div class="ui-modal-meta-list">
+            <div v-for="(row, idx) in activeProfileModal.rows" :key="idx" class="ui-modal-meta-row">
+              <span class="ui-modal-meta-label">{{ row.label }}</span>
+              <span class="ui-modal-meta-value">{{ row.value }}</span>
+            </div>
+          </div>
+
+          <button type="button" class="header-profile-logout-btn" @click="handleLogout">
+            Log Out
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- floating role switching button for demo purpose (only show after logged in) -->
     <div v-if="route.name !== 'login'" class="role-fab-wrap">

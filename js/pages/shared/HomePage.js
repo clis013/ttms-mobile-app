@@ -211,7 +211,7 @@ export default {
   },
   computed: {
     quickButtons() {
-      if (this.currentRole === "Admin") {
+      if (this.currentRole === "Admin" || this.currentRole === "Lecturer") {
         return [
           { id: "timetable", label: "Timetable", route: "timetable", icon: "timetable" },
           { id: "lecturers", label: "Lecturer", route: "lecturers", icon: "lecturers" },
