@@ -2510,11 +2510,184 @@ const api = {
     return h < 10 ? `0${h}:00` : `${h}:00`;
   },
 
+  // Optional: add kod_ruang values from ?entity=ruang&kod_fakulti=FSKSM to exclude from Student Density
+  excludedFcVenueCodes: [],
+
+  /*US014/US018 helper: Normalize "SECV3104-01" and "SECV3104-1" into the same key ("SECV3104-1").
+  Used in: api.js (internal - Student Density FC Venue Filter)*/
+  normalizeSubsecKey(subsec) {
+    const clean = String(subsec || "").trim().toUpperCase();
+    if (!clean) return "";
+    const dashIndex = clean.indexOf("-");
+    if (dashIndex < 0) return clean;
+    const code = clean.substring(0, dashIndex).trim();
+    const rawSec = clean.substring(dashIndex + 1).trim();
+    const normSec = /^\d+$/.test(rawSec) ? String(Number(rawSec)) : rawSec;
+    return `${code}-${normSec}`;
+  },
+
+  /*US014/US018 helper: Fetch all FSKSM venues (?entity=ruang&kod_fakulti=FSKSM) and their
+  scheduled class slots (?entity=jadual_ruang) in batches so Student Density only counts
+  classes physically held inside Faculty of Computing venues.
+  Reuses clashDetector's `clash_jadual_ruang_*` cache keys to avoid duplicate fetches.
+  Used in: api.js (internal - Student Density Analysis)*/
+  async getFcVenueSlotLookup(sesi, semester, options = {}) {
+    const forceRefresh = Boolean(options.forceRefresh);
+    const cacheKey = `fc_venue_slot_lookup_${sesi}_${semester}`;
+
+    return this.cachedFetch(cacheKey, async () => {
+      const rawVenues = await this.getVenues();
+      if (!Array.isArray(rawVenues) || !rawVenues.length) {
+        throw new Error("Unable to retrieve FC venue list.");
+      }
+
+      const excludedMap = {};
+      for (let i = 0; i < this.excludedFcVenueCodes.length; i++) {
+        excludedMap[String(this.excludedFcVenueCodes[i] || "").trim().toUpperCase()] = true;
+      }
+
+      const includedVenues = [];
+      for (let i = 0; i < rawVenues.length; i++) {
+        const v = rawVenues[i];
+        if (!v || !v.id) continue;
+        if (excludedMap[String(v.id).trim().toUpperCase()]) continue;
+        includedVenues.push(v);
+      }
+
+      const slotVenueMap = {};
+      const venues = [];
+      let activeVenueCount = 0;
+      let failedRoomCount = 0;
+      const batchSize = 10;
+
+      for (let start = 0; start < includedVenues.length; start += batchSize) {
+        const batch = includedVenues.slice(start, start + batchSize);
+        const batchResults = await Promise.all(
+          batch.map(async (v) => {
+            const roomCode = String(v.id).trim();
+            const roomCacheKey = `clash_jadual_ruang_${sesi}_${semester}_${roomCode}`;
+            try {
+              const rows = await this.cachedFetch(roomCacheKey, () =>
+                this.getJson("", {
+                  entity: "jadual_ruang",
+                  sesi,
+                  semester,
+                  kod_ruang: roomCode
+                }),
+                { forceRefresh }
+              );
+              return { venue: v, rows: Array.isArray(rows) ? rows : [], failed: false };
+            } catch (err) {
+              console.warn("[US014] Failed to fetch jadual_ruang for", roomCode, err);
+              return { venue: v, rows: [], failed: true };
+            }
+          })
+        );
+
+        for (let b = 0; b < batchResults.length; b++) {
+          const item = batchResults[b];
+          const v = item.venue;
+          if (item.failed) failedRoomCount += 1;
+
+          const shortLabel = String(v.shortName || v.id || "").trim();
+          let activeSlotCount = 0;
+
+          for (let r = 0; r < item.rows.length; r++) {
+            const row = item.rows[r];
+            if (!row) continue;
+            const dayNum = Number(row.hari || row.Hari);
+            const hour = this.mapTtmsSlotToHour(row.masa);
+            if (!dayNum || hour < 7 || hour > 22) continue;
+
+            const sub = row.subjek || {};
+            const code = String(sub.kod_subjek || row.kod_subjek || "").trim().toUpperCase();
+            if (!code) continue;
+
+            const rawSec =
+              sub.seksyen !== undefined && sub.seksyen !== null
+                ? sub.seksyen
+                : (row.seksyen !== undefined && row.seksyen !== null ? row.seksyen : "");
+            const normSubsec = rawSec !== ""
+              ? this.normalizeSubsecKey(`${code}-${rawSec}`)
+              : code;
+
+            const slotKey = `${dayNum}_${hour}_${normSubsec}`;
+            if (!slotVenueMap[slotKey]) {
+              slotVenueMap[slotKey] = [];
+            }
+
+            let exists = false;
+            for (let k = 0; k < slotVenueMap[slotKey].length; k++) {
+              if (slotVenueMap[slotKey][k].code === v.id) {
+                exists = true;
+                break;
+              }
+            }
+            if (!exists) {
+              slotVenueMap[slotKey].push({ code: v.id, label: shortLabel });
+            }
+            activeSlotCount += 1;
+          }
+
+          if (activeSlotCount > 0) activeVenueCount += 1;
+
+          venues.push({
+            id: v.id,
+            shortName: v.shortName || "",
+            fullName: v.fullName || v.name || v.id,
+            type: v.type || "Room",
+            department: v.department || "FSKSM",
+            block: v.block || "N28",
+            capacity: Number(v.capacity) || 0,
+            activeSlotCount,
+            hasClasses: activeSlotCount > 0
+          });
+        }
+      }
+
+      if (includedVenues.length > 0 && failedRoomCount === includedVenues.length) {
+        throw new Error("Unable to retrieve FC venue schedules.");
+      }
+
+      venues.sort((a, b) => {
+        if (a.hasClasses !== b.hasClasses) return a.hasClasses ? -1 : 1;
+        return a.id.localeCompare(b.id);
+      });
+
+      console.log(
+        `[US014] Fetched ${venues.length} FC venues (${activeVenueCount} with classes, ${failedRoomCount} failed):`
+      );
+      if (typeof console.table === "function") {
+        console.table(
+          venues.map((v) => ({
+            kod_ruang: v.id,
+            singkatan: v.shortName,
+            nama: v.fullName,
+            block: v.block,
+            type: v.type,
+            hasClasses: v.hasClasses,
+            slots: v.activeSlotCount
+          }))
+        );
+      }
+
+      return {
+        slotVenueMap,
+        venues,
+        fcVenueCount: venues.length,
+        activeVenueCount,
+        failedRoomCount
+      };
+    }, { forceRefresh });
+  },
+
   /*US018: Analyse Student Density (Admin Only)
   Endpoint: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
-  Parses `jsonstr_dtseq` for every student row and calculates unique student
-  attendance plus active class counts for every (day, hour) slot.
-  Used in: StudentDensityPanel.js (Admin Student Density Analysis - US018)*/
+            + ?entity=ruang&kod_fakulti=FSKSM & ?entity=jadual_ruang (FC venue filter)
+  Parses `jsonstr_dtseq` for every FC student row, keeps only class slots booked
+  inside Faculty of Computing venues, and calculates unique student attendance
+  plus active class counts for every (day, hour) slot.
+  Used in: StudentDensityPanel.js (Admin Student Density Analysis - US014 / US018)*/
   async getStudentDensityAnalysis(options = {}) {
     if (!this.baseUrl) {
       throw new Error("Unable to generate student density analysis, please try again later");
@@ -2525,16 +2698,22 @@ const api = {
     const cacheKey = `student_density_${sesi}_${semester}`;
 
     return this.cachedFetch(cacheKey, async () => {
-      const rows = await this.getJson("", {
-        entity: "stat_students_dayhours",
-        sesi,
-        semester
-      });
+      const results = await Promise.all([
+        this.getJson("", {
+          entity: "stat_students_dayhours",
+          sesi,
+          semester
+        }),
+        this.getFcVenueSlotLookup(sesi, semester, options)
+      ]);
+      const rows = results[0];
+      const fcVenueLookup = results[1];
+
       if (!Array.isArray(rows)) {
         throw new Error("Invalid student density data received.");
       }
       this._cache[`raw_stat_students_${sesi}_${semester}`] = rows;
-      const density = this.calculateStudentDensity(rows, sesi, semester);
+      const density = this.calculateStudentDensity(rows, sesi, semester, fcVenueLookup);
       this.emitDataUpdated("student_density");
       return density;
     }, options);
@@ -2542,8 +2721,9 @@ const api = {
 
   /*US018 helper: Compute daily and weekly student density metrics and active
   class lists from raw `stat_students_dayhours` JSON rows.
-  Used in: api.js (internal - Student Density Analysis - US018)*/
-  calculateStudentDensity(rows, sesi, semester) {
+  When `fcVenueLookup` is provided, excludes any class slot not hosted in an FC venue.
+  Used in: api.js (internal - Student Density Analysis - US014 / US018)*/
+  calculateStudentDensity(rows, sesi, semester, fcVenueLookup = null) {
     const dayNames = {
       1: "Sun",
       2: "Mon",
@@ -2555,6 +2735,7 @@ const api = {
     };
     const dayOrder = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const dayBuckets = {};
+    const slotVenueMap = fcVenueLookup && fcVenueLookup.slotVenueMap ? fcVenueLookup.slotVenueMap : null;
 
     for (let i = 0; i < dayOrder.length; i++) {
       dayBuckets[dayOrder[i]] = {};
@@ -2563,6 +2744,8 @@ const api = {
     let minHour = 8;
     let maxHour = 18;
     let foundAnySlot = false;
+    let excludedSlotAttendances = 0;
+    const excludedCourseCounts = {};
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -2578,11 +2761,26 @@ const api = {
         const slot = slots[j];
         if (!slot) continue;
 
-        const dayKey = dayNames[Number(slot.day)];
+        const dayNum = Number(slot.day);
+        const dayKey = dayNames[dayNum];
         const hour = this.mapTtmsSlotToHour(slot.time);
         const subsec = String(slot.subsec || "").trim();
+        const normSubsec = this.normalizeSubsecKey(subsec);
 
         if (!dayKey || hour < 7 || hour > 22) continue;
+
+        let matchedVenues = null;
+        if (slotVenueMap) {
+          const lookupKey = `${dayNum}_${hour}_${normSubsec}`;
+          matchedVenues = slotVenueMap[lookupKey];
+          if (!matchedVenues || !matchedVenues.length) {
+            excludedSlotAttendances += 1;
+            if (normSubsec) {
+              excludedCourseCounts[normSubsec] = (excludedCourseCounts[normSubsec] || 0) + 1;
+            }
+            continue;
+          }
+        }
 
         if (!foundAnySlot) {
           minHour = hour;
@@ -2597,7 +2795,8 @@ const api = {
           dayBuckets[dayKey][hour] = {
             hour,
             students: 0,
-            classCounts: {}
+            classCounts: {},
+            classVenues: {}
           };
         }
 
@@ -2607,9 +2806,18 @@ const api = {
           dayBuckets[dayKey][hour].students += 1;
         }
 
-        if (subsec) {
-          dayBuckets[dayKey][hour].classCounts[subsec] =
-            (dayBuckets[dayKey][hour].classCounts[subsec] || 0) + 1;
+        if (normSubsec) {
+          dayBuckets[dayKey][hour].classCounts[normSubsec] =
+            (dayBuckets[dayKey][hour].classCounts[normSubsec] || 0) + 1;
+
+          if (matchedVenues && matchedVenues.length) {
+            if (!dayBuckets[dayKey][hour].classVenues[normSubsec]) {
+              dayBuckets[dayKey][hour].classVenues[normSubsec] = {};
+            }
+            for (let v = 0; v < matchedVenues.length; v++) {
+              dayBuckets[dayKey][hour].classVenues[normSubsec][matchedVenues[v].label] = true;
+            }
+          }
         }
       }
     }
@@ -2617,22 +2825,44 @@ const api = {
     if (minHour > 8) minHour = 8;
     if (maxHour < 17) maxHour = 17;
 
-    const toClassList = (classCounts) => {
+    const toClassList = (classCounts, classVenues) => {
       const list = [];
       for (const subsec in classCounts) {
         const dashIndex = subsec.indexOf("-");
         const code = dashIndex >= 0 ? subsec.substring(0, dashIndex) : subsec;
         const section = dashIndex >= 0 ? subsec.substring(dashIndex + 1) : "";
+        const venueObj = classVenues && classVenues[subsec] ? classVenues[subsec] : null;
+        const venues = [];
+        if (venueObj) {
+          for (const vLabel in venueObj) {
+            venues.push(vLabel);
+          }
+          venues.sort();
+        }
         list.push({
           subsec,
           code,
           section,
-          students: classCounts[subsec]
+          students: classCounts[subsec],
+          venues,
+          venueText: venues.join(", ")
         });
       }
       list.sort((a, b) => b.students - a.students);
       return list;
     };
+
+    const excludedClasses = [];
+    for (const subsec in excludedCourseCounts) {
+      const dashIndex = subsec.indexOf("-");
+      excludedClasses.push({
+        subsec,
+        code: dashIndex >= 0 ? subsec.substring(0, dashIndex) : subsec,
+        section: dashIndex >= 0 ? subsec.substring(dashIndex + 1) : "",
+        count: excludedCourseCounts[subsec]
+      });
+    }
+    excludedClasses.sort((a, b) => b.count - a.count);
 
     const byDay = {};
     const densityByDay = [];
@@ -2657,7 +2887,7 @@ const api = {
       for (let h = minHour; h <= maxHour; h++) {
         const b = buckets[h];
         const students = b ? b.students : 0;
-        const classes = b ? toClassList(b.classCounts) : [];
+        const classes = b ? toClassList(b.classCounts, b.classVenues) : [];
         const label = this.formatHourLabel(h);
         const time24 = this.formatHour24(h);
 
@@ -2698,7 +2928,8 @@ const api = {
             hour: h,
             students: 0,
             dayBreakdown: [],
-            classCounts: {}
+            classCounts: {},
+            classVenues: {}
           };
         }
         weekHourTotals[h].students += students;
@@ -2712,6 +2943,15 @@ const api = {
           for (const subsec in b.classCounts) {
             weekHourTotals[h].classCounts[subsec] =
               (weekHourTotals[h].classCounts[subsec] || 0) + b.classCounts[subsec];
+
+            if (b.classVenues && b.classVenues[subsec]) {
+              if (!weekHourTotals[h].classVenues[subsec]) {
+                weekHourTotals[h].classVenues[subsec] = {};
+              }
+              for (const vLabel in b.classVenues[subsec]) {
+                weekHourTotals[h].classVenues[subsec][vLabel] = true;
+              }
+            }
           }
         }
       }
@@ -2738,7 +2978,7 @@ const api = {
     const densityByHour = [];
     for (let h = minHour; h <= maxHour; h++) {
       const agg = weekHourTotals[h];
-      const classes = toClassList(agg.classCounts);
+      const classes = toClassList(agg.classCounts, agg.classVenues);
       densityByHour.push({
         key: `ALL-${h}`,
         day: "ALL",
@@ -2764,7 +3004,14 @@ const api = {
       offPeakStudents: weekOffPeakStudents === null ? 0 : weekOffPeakStudents,
       densityByHour,
       densityByDay,
-      byDay
+      byDay,
+      filteredByFcVenues: Boolean(slotVenueMap),
+      fcVenueCount: fcVenueLookup ? fcVenueLookup.fcVenueCount : 0,
+      activeFcVenueCount: fcVenueLookup ? fcVenueLookup.activeVenueCount : 0,
+      fcVenues: fcVenueLookup && Array.isArray(fcVenueLookup.venues) ? fcVenueLookup.venues : [],
+      excludedSlotAttendances,
+      excludedClassCount: excludedClasses.length,
+      excludedClasses
     };
   }
 };
