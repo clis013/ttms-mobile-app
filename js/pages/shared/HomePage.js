@@ -41,8 +41,8 @@ export default {
       loadingTimetable: false,
       nowTick: Date.now(),
       clockTimer: null,
-      adminProgrammeCount: 12,
-      adminVenueCount: 111,
+      adminCurrentDensity: null,
+      adminOverloadedCount: null,
 
       // Sample schedules (displayed when demo/fallback account has no live TTMS records)
       studentSchedules: [
@@ -390,13 +390,15 @@ export default {
       return [];
     },
 
-    // Computes Today's Snapshot: Class count, Gap hours today, and Clash count
+    // Computes Today's Snapshot:
+    // - Student & Lecturer: Classes today, Class Hours today, and Clashes
+    // - Admin             : Current Student Density, Overloaded Lecturers, and Clashes
     snapshotMetrics() {
       if (this.currentRole === "Admin") {
         return [
-          { value: String(this.adminProgrammeCount), label: "Programmes" },
-          { value: String(this.adminVenueCount), label: "Venues" },
-          { value: String(this.displayedAdminAlerts.length), label: "Alerts" }
+          { value: this.adminCurrentDensity != null ? String(this.adminCurrentDensity) : "-", label: "Students Now" },
+          { value: this.adminOverloadedCount != null ? String(this.adminOverloadedCount) : "-", label: "Overloaded" },
+          { value: String(this.displayedAdminAlerts.length), label: "Clashes" }
         ];
       }
 
@@ -435,24 +437,11 @@ export default {
             .sort((a, b) => (Number(a.startHour) || 0) - (Number(b.startHour) || 0))
         : [];
 
-      let gapHours = 0;
-      if (todayBlocks.length > 1) {
-        let maxEnd = (Number(todayBlocks[0].startHour) || 8) + (Number(todayBlocks[0].durationHours) || 1);
-        for (let i = 1; i < todayBlocks.length; i++) {
-          const start = Number(todayBlocks[i].startHour) || 8;
-          const end = start + (Number(todayBlocks[i].durationHours) || 1);
-          if (start > maxEnd) {
-            gapHours += start - maxEnd;
-          }
-          if (end > maxEnd) {
-            maxEnd = end;
-          }
-        }
-      }
+      const todayHours = todayBlocks.reduce((sum, b) => sum + (Number(b.durationHours) || 1), 0);
 
       return [
-        { value: String(todayBlocks.length), label: "Class" },
-        { value: `${gapHours}h`, label: "Gap" },
+        { value: String(todayBlocks.length), label: "Classes" },
+        { value: `${todayHours}h`, label: "Hours" },
         { value: String(clashCount), label: "Clashes" }
       ];
     },
@@ -511,18 +500,25 @@ export default {
       const session = auth.getSession();
 
       if (this.currentRole === "Admin") {
-        const [remoteAlerts, curriculums, venues] = await Promise.all([
-          api.getAdminAlerts(),
-          api.getCurriculums(),
-          api.getVenues()
+        const [remoteAlerts, density, lecturerWl] = await Promise.all([
+          api.getAdminAlerts().catch(() => null),
+          api.getStudentDensityAnalysis().catch(() => null),
+          api.getFacultyLecturerWorkload().catch(() => null)
         ]);
         if (remoteAlerts) this.adminAlerts = remoteAlerts;
-        if (Array.isArray(curriculums) && curriculums.length) {
-          const uniqueCodes = new Set(curriculums.map((c) => c.code || c.kod_kursus).filter(Boolean));
-          this.adminProgrammeCount = uniqueCodes.size || curriculums.length;
+        if (density && density.byDay) {
+          const now = api.getNow(this.nowTick);
+          const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+          const todayShort = dayNames[now.getDay()];
+          const curHour = now.getHours();
+          const dayInfo = density.byDay[todayShort];
+          const slot = dayInfo && Array.isArray(dayInfo.slots)
+            ? dayInfo.slots.find((s) => Number(s.hour) === curHour)
+            : null;
+          this.adminCurrentDensity = slot ? Number(slot.students) || 0 : 0;
         }
-        if (Array.isArray(venues) && venues.length) {
-          this.adminVenueCount = venues.length;
+        if (lecturerWl && lecturerWl.summary) {
+          this.adminOverloadedCount = Number(lecturerWl.summary.overloadedCount) || 0;
         }
         return;
       }
