@@ -4,18 +4,15 @@ export default {
   name: "StudentDensityPanel",
   data() {
     return {
-      adminDensityDay: "ALL",
+      adminDensityDay: "Mon",
       adminDensitySlot: "ALL",
       adminDensityFilterOpen: false,
       adminDensityDayOptions: [
-        { value: "ALL", label: "All Week" },
         { value: "Mon", label: "Mon" },
         { value: "Tue", label: "Tue" },
         { value: "Wed", label: "Wed" },
         { value: "Thu", label: "Thu" },
-        { value: "Fri", label: "Fri" },
-        { value: "Sat", label: "Sat" },
-        { value: "Sun", label: "Sun" }
+        { value: "Fri", label: "Fri" }
       ],
       selectedDensitySlotKey: null,
       studentDensity: null,
@@ -103,12 +100,11 @@ export default {
     },
     // Check if a filter is on
     hasActiveDensityFilter() {
-      return this.adminDensityDay !== "ALL" || this.adminDensitySlot !== "ALL";
+      return this.adminDensityDay !== "Mon" || this.adminDensitySlot !== "ALL";
     },
     // Make filter button text
     activeDensityFilterBadge() {
-      const parts = [];
-      if (this.adminDensityDay !== "ALL") parts.push(this.adminDensityDay);
+      const parts = [this.adminDensityDay];
       if (this.adminDensitySlot !== "ALL") {
         let matchedLabel = `${this.adminDensitySlot}:00`;
         for (let i = 0; i < this.densitySlotOptions.length; i++) {
@@ -123,9 +119,7 @@ export default {
     },
     // Make a title
     chartTitle() {
-      return this.adminDensityDay === "ALL"
-        ? "Weekly Students by Hour"
-        : `Students on Campus (${this.adminDensityDay})`;
+      return `Students on Campus (${this.adminDensityDay})`;
     },
     // Prepares the chart bars
     fallbackBars() {
@@ -308,7 +302,7 @@ export default {
     <div class="ana-panel-stack">
       <div class="ana-clash-header">
         <h2 class="wl-page-heading">
-          {{ adminDensityDay === 'ALL' ? 'Weekly Student Density' : (adminDensityDay + ' Student Density') }}
+          {{ adminDensityDay }} Student Density
         </h2>
 
         <!-- Filter Icon Button + Popover (Day & Time Slot Selection) -->
@@ -365,7 +359,7 @@ export default {
       </div>
 
       <div v-if="densityLoading" class="wl-white-card">
-        <div class="ui-empty-box">Loading student density analysis...</div>
+        <div class="ui-empty-box">Loading student density analysis (checking FC venues)...</div>
       </div>
 
       <div v-else-if="densityError" class="wl-white-card">
@@ -449,7 +443,7 @@ export default {
 
               <div class="ana-course-right">
                 <span class="ana-course-total">{{ h.students }}</span>
-                <span class="ana-course-total-lbl">{{ adminDensityDay === 'ALL' ? 'total' : 'students' }}</span>
+                <span class="ana-course-total-lbl">students</span>
               </div>
 
               <svg
