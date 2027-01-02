@@ -294,16 +294,7 @@ const clashDetector = {
     const code = String(kodSubjek || "").trim();
     const sec = String(seksyen || "").trim();
     if (!code || sec === "") return [];
-    const cacheKey = "clash_jadual_subjek_" + sesi + "_" + semester + "_" + code + "_" + sec;
-    const rows = await api.cachedFetch(cacheKey, function () {
-      return api.getJson("", {
-        entity: "jadual_subjek",
-        sesi: sesi,
-        semester: semester,
-        kod_subjek: code,
-        seksyen: sec
-      });
-    }, { forceRefresh: Boolean(forceRefresh) });
+    const rows = await api.getRawSubjectSchedule(sesi, semester, code, sec, { forceRefresh: Boolean(forceRefresh) });
     if (!Array.isArray(rows)) return [];
     const slots = [];
     for (let i = 0; i < rows.length; i++) {
@@ -324,14 +315,7 @@ const clashDetector = {
   },
 
   async fetchAllSubjectSectionsMap(sesi, semester, forceRefresh) {
-    const cacheKey = "subjek_seksyen_" + sesi + "_" + semester;
-    const rows = await api.cachedFetch(cacheKey, function () {
-      return api.getJson("", {
-        entity: "subjek_seksyen",
-        sesi: sesi,
-        semester: semester
-      });
-    }, { forceRefresh: Boolean(forceRefresh) });
+    const rows = await api.getRawSubjectSections(sesi, semester, { forceRefresh: Boolean(forceRefresh) });
     const map = {};
     if (Array.isArray(rows)) {
       for (let i = 0; i < rows.length; i++) {
@@ -347,15 +331,7 @@ const clashDetector = {
   async fetchRoomSlotsRaw(sesi, semester, kodRuang, forceRefresh) {
     const room = String(kodRuang || "").trim();
     if (!room) return [];
-    const cacheKey = "clash_jadual_ruang_" + sesi + "_" + semester + "_" + room;
-    const rows = await api.cachedFetch(cacheKey, function () {
-      return api.getJson("", {
-        entity: "jadual_ruang",
-        sesi: sesi,
-        semester: semester,
-        kod_ruang: room
-      });
-    }, { forceRefresh: Boolean(forceRefresh) });
+    const rows = await api.getRawRoomSchedule(sesi, semester, room, { forceRefresh: Boolean(forceRefresh) });
     if (!Array.isArray(rows)) return [];
     const slots = [];
     for (let i = 0; i < rows.length; i++) {
@@ -974,12 +950,8 @@ const clashDetector = {
   async detectAdminClashes(sesi, semester, forceRefresh) {
     // Step 1: Fetch core faculty-wide data in parallel (reusing API caches)
     const results = await Promise.all([
-      api.cachedFetch("raw_stat_students_" + sesi + "_" + semester, function () {
-        return api.getJson("", { entity: "stat_students_dayhours", sesi: sesi, semester: semester });
-      }, { forceRefresh: Boolean(forceRefresh) }),
-      api.cachedFetch("raw_stat_lecturers_" + sesi + "_" + semester, function () {
-        return api.getJson("", { entity: "stat_lecturers_dayhours", sesi: sesi, semester: semester });
-      }, { forceRefresh: Boolean(forceRefresh) }),
+      api.getRawStudentDayHours(sesi, semester, { forceRefresh: Boolean(forceRefresh) }),
+      api.getRawLecturerDayHours(sesi, semester, { forceRefresh: Boolean(forceRefresh) }),
       api.getVenues().catch(function () { return []; }),
       this.fetchAllSubjectSectionsMap(sesi, semester, forceRefresh).catch(function () { return {}; })
     ]);

@@ -273,6 +273,66 @@ const api = {
     this._pending = {};
   },
 
+  /*Shared Raw Cache: ?entity=stat_students_dayhours (fetched ONCE per session & shared)
+  Used in: getCurriculums, getCurriculumWeeklyTimetable, getStudentDensityAnalysis, clashDetector.js*/
+  getRawStudentDayHours(sesi, semester, options = {}) {
+    const cacheKey = `raw_stat_students_${sesi}_${semester}`;
+    return this.cachedFetch(
+      cacheKey,
+      () => this.getJson("", { entity: "stat_students_dayhours", sesi, semester }),
+      { forceRefresh: Boolean(options.forceRefresh) }
+    );
+  },
+
+  /*Shared Raw Cache: ?entity=stat_lecturers_dayhours (fetched ONCE per session & shared)
+  Used in: getFacultyLecturerWorkload, getPersonalTimetable preview, clashDetector.js*/
+  getRawLecturerDayHours(sesi, semester, options = {}) {
+    const cacheKey = `raw_stat_lecturers_${sesi}_${semester}`;
+    return this.cachedFetch(
+      cacheKey,
+      () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi, semester }),
+      { forceRefresh: Boolean(options.forceRefresh) }
+    );
+  },
+
+  /*Shared Raw Cache: ?entity=subjek_seksyen (fetched ONCE per session & shared)
+  Used in: getCurriculumWeeklyTimetable, getFacultyLecturerWorkload, getCourseEnrollmentAnalysis, clashDetector.js*/
+  getRawSubjectSections(sesi, semester, options = {}) {
+    const cacheKey = `subjek_seksyen_${sesi}_${semester}`;
+    return this.cachedFetch(
+      cacheKey,
+      () => this.getJson("", { entity: "subjek_seksyen", sesi, semester }),
+      { forceRefresh: Boolean(options.forceRefresh) }
+    );
+  },
+
+  /*Shared Raw Cache: ?entity=jadual_subjek per (kod_subjek, seksyen)
+  Used in: getTimetable, getCurriculumWeeklyTimetable, getPersonalTimetable, clashDetector.js*/
+  getRawSubjectSchedule(sesi, semester, kodSubjek, seksyen, options = {}) {
+    const code = String(kodSubjek || "").trim();
+    const sec = String(seksyen !== undefined && seksyen !== null ? seksyen : "").trim();
+    if (!code || sec === "") return Promise.resolve([]);
+    const cacheKey = `jadual_subjek_${sesi}_${semester}_${code}_${sec}`;
+    return this.cachedFetch(
+      cacheKey,
+      () => this.getJson("", { entity: "jadual_subjek", sesi, semester, kod_subjek: code, seksyen: sec }),
+      { forceRefresh: Boolean(options.forceRefresh) }
+    );
+  },
+
+  /*Shared Raw Cache: ?entity=jadual_ruang per kod_ruang
+  Used in: getVenueSchedule, getFcVenueSlotLookup, clashDetector.js*/
+  getRawRoomSchedule(sesi, semester, kodRuang, options = {}) {
+    const room = String(kodRuang || "").trim();
+    if (!room) return Promise.resolve([]);
+    const cacheKey = `jadual_ruang_${sesi}_${semester}_${room}`;
+    return this.cachedFetch(
+      cacheKey,
+      () => this.getJson("", { entity: "jadual_ruang", sesi, semester, kod_ruang: room }),
+      { forceRefresh: Boolean(options.forceRefresh) }
+    );
+  },
+
   /*Reusable JSON helper
   Safely parses raw JSON strings returned by TTMS (such as `jsonstr_dtseq`
   inside `stat_students_dayhours` and `stat_lecturers_dayhours`).
@@ -453,49 +513,14 @@ const api = {
     return clean;
   },
 
-  /*Used in: HomePage.js, TimetablePage.js, StudentListPage.js (Timetable & Directory)*/
-  async getCurriculums(cohort = "", options = {}) {
+  /*Active Programme (`kod_kursus`) list derived from shared `stat_students_dayhours` + `_programmeMetaMap`.
+  Excludes legacy `kurikulum*` endpoints which have outdated/incomplete data.
+  Used in: HomePage.js, TimetablePage.js, StudentListPage.js, getProfile (Timetable & Directory)*/
+  async getCurriculums() {
     if (!this.baseUrl) return null;
-
-    if (cohort) {
-      return this.cachedFetch(`kurikulum_${cohort}`, async () => {
-        const rows = await this.getJson("", { entity: "kurikulum", cohort });
-        if (!Array.isArray(rows)) return [];
-        const seen = new Set();
-        return rows
-          .filter((r) => r.kod_kurikulum && !seen.has(r.kod_kurikulum) && seen.add(r.kod_kurikulum))
-          .map((r) => ({
-            id_kurikulum: r.id_kurikulum,
-            code: r.kod_kurikulum,
-            name: r.nama_kurikulum || r.kod_kurikulum,
-            intake: r.sesi_masuk || ""
-          }));
-      });
-    }
-
     const sem = await this.getActiveSessionSemester();
     return this.cachedFetch(`kod_kursus_list_${sem.sesi}_${sem.semester}`, async () => {
-      const [statsRows, legacyCurrs] = await Promise.all([
-        this.cachedFetch(`stat_students_dayhours_${sem.sesi}_${sem.semester}`, () =>
-          this.getJson("", {
-            entity: "stat_students_dayhours",
-            sesi: sem.sesi,
-            semester: sem.semester
-          })
-        ),
-        this.cachedFetch("kurikulum_2017/2018", () =>
-          this.getJson("", { entity: "kurikulum", cohort: "2017/2018" }).catch(() => [])
-        )
-      ]);
-
-      const legacyByCode = {};
-      if (Array.isArray(legacyCurrs)) {
-        legacyCurrs.forEach((c) => {
-          if (c && c.kod_kurikulum) {
-            legacyByCode[String(c.kod_kurikulum).trim().toUpperCase()] = c;
-          }
-        });
-      }
+      const statsRows = await this.getRawStudentDayHours(sem.sesi, sem.semester).catch(() => []);
 
       const grouped = {};
       if (Array.isArray(statsRows)) {
@@ -526,111 +551,25 @@ const api = {
         .sort((a, b) => a.code.localeCompare(b.code))
         .map((entry) => {
           const meta = this._programmeMetaMap[entry.code] || null;
-          const legacy = meta && meta.kod_kurikulum ? legacyByCode[meta.kod_kurikulum] : null;
           const yearSet = new Set([1, 2, 3, 4]);
           entry.activeYears.forEach((y) => yearSet.add(y));
           const years = Array.from(yearSet).sort((a, b) => a - b);
 
           return {
             code: entry.code,
-            name: (meta && meta.name) || (legacy && legacy.nama_kurikulum) || entry.code,
-            id_kurikulum: (legacy && legacy.id_kurikulum) || (meta && meta.id_kurikulum) || null,
+            name: (meta && meta.name) || entry.code,
             studentCount: entry.studentCount,
             years,
             activeYears: Array.from(entry.activeYears).sort((a, b) => a - b),
-            intake: (legacy && legacy.sesi_masuk) || "",
-            source: (legacy || (meta && meta.id_kurikulum)) ? "curriculum" : "enrollment"
+            source: "enrollment"
           };
         });
     });
   },
 
-  /*Builds a normalized course -> { year, semester, isElective, nama_subjek } lookup
-  from `?entity=kurikulum_subjek` and `?entity=kurikulum_subjek_elektif`.
-  Used in: api.js (internal - Admin Curriculum Timetable)*/
-  async _getCurriculumCourseMap(idKurikulum) {
-    if (!idKurikulum) return {};
-    return this.cachedFetch(`kurikulum_map_${idKurikulum}`, async () => {
-      const rows = await this.getJson("", {
-        entity: "kurikulum_subjek",
-        id_kurikulum: idKurikulum
-      });
-      if (!Array.isArray(rows) || !rows.length) return {};
-
-      const courseMap = {};
-      const electivePlaceholders = [];
-
-      const registerCode = (rawCode, info) => {
-        const clean = String(rawCode || "").trim().toUpperCase();
-        if (!clean || clean.indexOf("X") !== -1) return;
-        const norm = this._normalizeCourseCode(clean);
-        //Prefer normalized SEC* code so SCS* legacy duplicates (e.g. SCSR1013) don't double-match
-        if (!courseMap[norm]) {
-          courseMap[norm] = info;
-        }
-      };
-
-      rows.forEach((r) => {
-        if (!r || !r.kod_subjek) return;
-        const code = String(r.kod_subjek).trim().toUpperCase();
-        const year = Number(r.tahun_ambil) || 1;
-        const semester = Number(r.semester_ambil) || 1;
-        const isElective = Boolean(r.mod_elektif) || code.indexOf("X") !== -1;
-
-        if (isElective && r.id_kurikulum_subjek && (code.startsWith("SCS") || code.startsWith("SEC"))) {
-          electivePlaceholders.push({
-            id: r.id_kurikulum_subjek,
-            year,
-            semester
-          });
-        } else {
-          registerCode(code, {
-            year,
-            semester,
-            isElective,
-            nama_subjek: r.nama_subjek || code
-          });
-        }
-      });
-
-      //Resolve faculty elective placeholders (e.g. SCSX3xx3 -> SECV3113, SECV3213, SECJ3553)
-      if (electivePlaceholders.length) {
-        const electiveLists = await Promise.all(
-          electivePlaceholders.map((ph) =>
-            this.getJson("", {
-              entity: "kurikulum_subjek_elektif",
-              id_kurikulum_subjek: ph.id
-            })
-              .then((list) => ({ ph, list: Array.isArray(list) ? list : [] }))
-              .catch(() => ({ ph, list: [] }))
-          )
-        );
-
-        electiveLists.forEach(({ ph, list }) => {
-          list.forEach((el) => {
-            const code = el && (el["se.kod_subjek"] || el.kod_subjek);
-            const name = el && (el["s.nama_subjek"] || el.nama_subjek);
-            if (!code) return;
-            registerCode(code, {
-              year: ph.year,
-              semester: ph.semester,
-              isElective: true,
-              nama_subjek: name || code
-            });
-          });
-        });
-      }
-
-      return courseMap;
-    });
-  },
-
   /*Fetches the weekly timetable for a specific `kod_kursus` and student `year` (default Year 1).
-  - For programmes linked to TTMS `kurikulum`, matches each active course in `subjek_seksyen`
-  against `kurikulum_subjek` + `kurikulum_subjek_elektif` to know which year and semester
-  takes the course, keeping only the current active semester's courses.
-  - For newer 2024+ programmes without a legacy `kurikulum` entry (SCSEH, SCSSH, SCSTH),
-  matches active courses from `stat_students_dayhours` for `(kod_kursus, year)`.
+  Matches active courses for `(kod_kursus, year)` from shared `stat_students_dayhours` + `subjek_seksyen`
+  and resolves slot schedules from shared `jadual_subjek` cache (no legacy `kurikulum*` calls).
   Used in: TimetablePage.js (Admin Faculty Timetable)*/
   async getCurriculumWeeklyTimetable(kodKursus, yearOrSem = 1) {
     if (!this.baseUrl || !kodKursus) return null;
@@ -650,45 +589,14 @@ const api = {
     const cacheKey = `faculty_tt_${codeKey}_y${selectedYear}_${sem.sesi}_${sem.semester}`;
     return this.cachedFetch(cacheKey, async () => {
       const [activeSeksyen, statsRows] = await Promise.all([
-        this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
-          this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester })
-        ),
-        this.cachedFetch(`stat_students_dayhours_${sem.sesi}_${sem.semester}`, () =>
-          this.getJson("", {
-            entity: "stat_students_dayhours",
-            sesi: sem.sesi,
-            semester: sem.semester
-          })
-        ).catch(() => [])
+        this.getRawSubjectSections(sem.sesi, sem.semester),
+        this.getRawStudentDayHours(sem.sesi, sem.semester).catch(() => [])
       ]);
       if (!Array.isArray(activeSeksyen)) return [];
 
-      const meta = this._programmeMetaMap[codeKey] || null;
-      const idKurikulum = meta && meta.id_kurikulum ? meta.id_kurikulum : null;
       const matchedSubjects = [];
-
-      if (idKurikulum) {
-        //Match active subjects against TTMS curriculum (kurikulum_subjek + electives)
-        const currCourseMap = await this._getCurriculumCourseMap(idKurikulum);
-        activeSeksyen.forEach((sub) => {
-          const subCode = String(sub.kod_subjek || "").trim().toUpperCase();
-          if (!subCode) return;
-          //Match normalized SEC* curriculum codes directly (avoid pulling legacy SCS* duplicates)
-          const info = currCourseMap[subCode];
-          if (!info) return;
-          //Keep courses matching the requested student year and current active semester
-          if (info.year !== selectedYear) return;
-          if (activeSemNum <= 2 && info.semester !== activeSemNum) return;
-          matchedSubjects.push({
-            sub,
-            year: `Year ${info.year}`,
-            semester: info.semester,
-            isElective: Boolean(info.isElective),
-            matchSource: "curriculum"
-          });
-        });
-      } else if (Array.isArray(statsRows)) {
-        //Newer 2024+ programmes (SCSEH, SCSSH, SCSTH): determine courses from active cohort enrollment
+      if (Array.isArray(statsRows)) {
+        //Determine active courses for (kod_kursus, selectedYear) from live cohort enrollment
         const cohortRows = statsRows.filter(
           (r) =>
             r &&
@@ -767,15 +675,11 @@ const api = {
         const batch = pairs.slice(i, i + batchSize);
         const batchResults = await Promise.all(
           batch.map(async (p) => {
-            const slotCacheKey = `jadual_subjek_${sem.sesi}_${sem.semester}_${p.kod_subjek}_${p.seksyen}`;
-            const slots = await this.cachedFetch(slotCacheKey, () =>
-              this.getJson("", {
-                entity: "jadual_subjek",
-                sesi: sem.sesi,
-                semester: sem.semester,
-                kod_subjek: p.kod_subjek,
-                seksyen: p.seksyen
-              })
+            const slots = await this.getRawSubjectSchedule(
+              sem.sesi,
+              sem.semester,
+              p.kod_subjek,
+              p.seksyen
             ).catch(() => []);
             if (!Array.isArray(slots)) return [];
             return slots
@@ -1255,13 +1159,12 @@ const api = {
 
       const scheduleLists = await Promise.all(
         activeSubjects.map(async (sub, idx) => {
-          const slots = await this.getJson("", {
-            entity: "jadual_subjek",
+          const slots = await this.getRawSubjectSchedule(
             sesi,
             semester,
-            kod_subjek: sub.kod_subjek,
-            seksyen: sub.seksyen
-          });
+            sub.kod_subjek,
+            sub.seksyen
+          );
           if (!Array.isArray(slots)) return [];
 
           //Group consecutive hours on the same day
@@ -1360,12 +1263,7 @@ const api = {
     const sem = await this.getActiveSessionSemester();
     return this.cachedFetch(`venue_schedule_${kodRuang}_${sem.sesi}_${sem.semester}`, async () => {
       const [slots, subjects] = await Promise.all([
-        this.getJson("", {
-          entity: "jadual_ruang",
-          sesi: sem.sesi,
-          semester: sem.semester,
-          kod_ruang: kodRuang
-        }),
+        this.getRawRoomSchedule(sem.sesi, sem.semester, kodRuang),
         this.cachedFetch(`subjek_map_${sem.sesi}_${sem.semester}`, async () => {
           const rows = await this.getJson("", {
             entity: "subjek",
@@ -1837,9 +1735,7 @@ const api = {
     //Fetch subjek_seksyen for course name, student count, lecturer name, and exact seksyen format
     const sectionMetaMap = {};
     if (sem && sem.sesi) {
-      const seksyenRows = await this.cachedFetch(`subjek_seksyen_${sem.sesi}_${sem.semester}`, () =>
-        this.getJson("", { entity: "subjek_seksyen", sesi: sem.sesi, semester: sem.semester }).catch(() => [])
-      ).catch(() => []);
+      const seksyenRows = await this.getRawSubjectSections(sem.sesi, sem.semester).catch(() => []);
 
       if (Array.isArray(seksyenRows)) {
         seksyenRows.forEach((course) => {
@@ -1878,17 +1774,7 @@ const api = {
 
           let jadualSlots = [];
           for (const candSec of secCandidates) {
-            const rows = await this.cachedFetch(
-              `jadual_subjek_${sem.sesi}_${sem.semester}_${code}_${candSec}`,
-              () =>
-                this.getJson("", {
-                  entity: "jadual_subjek",
-                  sesi: sem.sesi,
-                  semester: sem.semester,
-                  kod_subjek: code,
-                  seksyen: candSec
-                }).catch(() => [])
-            ).catch(() => []);
+            const rows = await this.getRawSubjectSchedule(sem.sesi, sem.semester, code, candSec).catch(() => []);
             if (Array.isArray(rows) && rows.length) {
               jadualSlots = rows;
               break;
@@ -1999,10 +1885,7 @@ const api = {
     //and feed it into `getTimetable()` for full venue/student details.
     if (!blocks.length && (isPreviewAccount || isLecturer)) {
       if (isLecturer) {
-        const stats = await this.cachedFetch(
-          `preview_stat_lecturers_${sem.sesi}_${sem.semester}`,
-          () => this.getJson("", { entity: "stat_lecturers_dayhours", sesi: sem.sesi, semester: sem.semester })
-        );
+        const stats = await this.getRawLecturerDayHours(sem.sesi, sem.semester);
 
         if (Array.isArray(stats) && stats.length) {
           const matchesRow = (r) =>
@@ -2135,8 +2018,8 @@ const api = {
 
       return await this.cachedFetch(cacheKey, async () => {
         const [statsRows, seksyenRows, lecturerRows] = await Promise.all([
-          this.getJson("", { entity: "stat_lecturers_dayhours", sesi, semester }),
-          this.getJson("", { entity: "subjek_seksyen", sesi, semester }).catch(() => []),
+          this.getRawLecturerDayHours(sesi, semester, options),
+          this.getRawSubjectSections(sesi, semester, options).catch(() => []),
           this.getLecturers().catch(() => [])
         ]);
 
@@ -2408,11 +2291,7 @@ const api = {
     const cacheKey = `course_enrollment_${sesi}_${semester}`;
 
     return this.cachedFetch(cacheKey, async () => {
-      const rows = await this.getJson("", {
-        entity: "subjek_seksyen",
-        sesi,
-        semester
-      });
+      const rows = await this.getRawSubjectSections(sesi, semester, options);
       if (!Array.isArray(rows)) {
         throw new Error("Invalid course enrollment data received.");
       }
@@ -2565,17 +2444,8 @@ const api = {
         const batchResults = await Promise.all(
           batch.map(async (v) => {
             const roomCode = String(v.id).trim();
-            const roomCacheKey = `clash_jadual_ruang_${sesi}_${semester}_${roomCode}`;
             try {
-              const rows = await this.cachedFetch(roomCacheKey, () =>
-                this.getJson("", {
-                  entity: "jadual_ruang",
-                  sesi,
-                  semester,
-                  kod_ruang: roomCode
-                }),
-                { forceRefresh }
-              );
+              const rows = await this.getRawRoomSchedule(sesi, semester, roomCode, { forceRefresh });
               return { venue: v, rows: Array.isArray(rows) ? rows : [], failed: false };
             } catch (err) {
               console.warn("[US014] Failed to fetch jadual_ruang for", roomCode, err);
@@ -2699,11 +2569,7 @@ const api = {
 
     return this.cachedFetch(cacheKey, async () => {
       const results = await Promise.all([
-        this.getJson("", {
-          entity: "stat_students_dayhours",
-          sesi,
-          semester
-        }),
+        this.getRawStudentDayHours(sesi, semester, options),
         this.getFcVenueSlotLookup(sesi, semester, options)
       ]);
       const rows = results[0];
