@@ -205,9 +205,12 @@ export default {
               aria-label="Filter students by curriculum and year"
               @click="curriculumMenuOpen = !curriculumMenuOpen"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
+              <img
+                :src="(selectedCurriculum !== 'ALL' || selectedYear !== 'ALL') ? 'assets/filter2.png' : 'assets/filter.png'"
+                alt=""
+                class="ui-filter-icon-img"
+                aria-hidden="true"
+              />
               <span v-if="selectedCurriculum !== 'ALL' || selectedYear !== 'ALL'" class="ui-filter-badge-txt">
                 {{ [selectedCurriculum !== 'ALL' ? selectedCurriculum : '', selectedYear !== 'ALL' ? selectedYearLabel : ''].filter(Boolean).join(' · ') }}
               </span>

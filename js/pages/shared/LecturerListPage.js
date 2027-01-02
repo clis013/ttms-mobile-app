@@ -181,9 +181,12 @@ export default {
             aria-label="Filter lecturers"
             @click="filterMenuOpen = !filterMenuOpen"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-            </svg>
+            <img
+              :src="selectedFilter !== 'ALL' ? 'assets/filter2.png' : 'assets/filter.png'"
+              alt=""
+              class="ui-filter-icon-img"
+              aria-hidden="true"
+            />
             <span v-if="selectedFilter !== 'ALL'" class="ui-filter-badge-txt">{{ selectedFilterLabel }}</span>
             <span v-if="selectedFilter !== 'ALL'" class="ui-filter-dot" aria-hidden="true"></span>
           </button>

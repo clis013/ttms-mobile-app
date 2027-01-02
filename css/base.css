@@ -48,7 +48,6 @@ button {
 
 /* Shared full-width vertical page wrappers */
 .ana-page,
-.prof-page,
 .ven-full-page,
 .home-dash-page,
 .tt-strip-page,
@@ -354,29 +353,6 @@ button {
   filter: brightness(0) saturate(100%) invert(78%) sepia(43%) saturate(1050%) hue-rotate(332deg) brightness(103%) contrast(99%);
 }
 
-/* Avatar circle exact SVG r=17.5 -> 35x35 */
-.bottom-nav-avatar {
-  width: calc(35 * var(--u));
-  height: calc(35 * var(--u));
-  border-radius: 50%;
-  background: #FFFFFF;
-  color: var(--maroon);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: calc(2 * var(--u)) solid transparent;
-  overflow: hidden;
-}
-
-.bottom-nav-avatar svg {
-  width: calc(22 * var(--u));
-  height: calc(22 * var(--u));
-}
-
-.bottom-nav-item.active .bottom-nav-avatar {
-  border-color: var(--gold);
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -476,10 +452,6 @@ button {
 .role-fab-demo-opt.active {
   color: #0077A8;
 }
-
-/* ==================== */
-/* More API Demo Page   */
-/* ==================== */
 
 /* ============================================================================
  * SHARED UI COMPONENTS (Search, Filter Icon Popover, Full-Width Tabs,
@@ -584,16 +556,27 @@ button {
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.ui-filter-icon-btn svg {
+.ui-filter-icon-btn svg,
+.ui-filter-icon-img {
   width: calc(14 * var(--u));
   height: calc(14 * var(--u));
   flex-shrink: 0;
+  display: block;
+  object-fit: contain;
+}
+
+.ui-filter-icon-img {
+  filter: brightness(0) saturate(100%) invert(8%) sepia(67%) saturate(3967%) hue-rotate(213deg) brightness(92%) contrast(106%);
 }
 
 .ui-filter-icon-btn.active {
   background-color: #001540;
   border-color: #001540;
   color: #FFFFFF;
+}
+
+.ui-filter-icon-btn.active .ui-filter-icon-img {
+  filter: brightness(0) invert(1);
 }
 
 .ui-filter-badge-txt {

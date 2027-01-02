@@ -382,6 +382,7 @@ const vueApp = Vue.createApp({  //create vue application
         if (role === "Admin") {
           tasks.push({ label: "Curriculums List", run: () => api.getCurriculums() });
           tasks.push({ label: "Course Enrollment", run: () => api.getCourseEnrollmentAnalysis() });
+          tasks.push({ label: "Student Density", run: () => api.getStudentDensityAnalysis() });
         }
 
         console.log("[Prefetch] Stage 2 background queue started (" + role + ")");

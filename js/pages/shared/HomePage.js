@@ -600,11 +600,7 @@ export default {
                   <span>{{ nextClass.statusTop }}</span>
                   <span>{{ nextClass.statusBottom }}</span>
                 </div>
-                <svg class="home-next-hourglass" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M6 3h12M6 21h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-                  <path d="M7.5 3v3.8c0 2.1 1.8 3.8 4.5 5.2-2.7 1.4-4.5 3.1-4.5 5.2V21h9v-3.8c0-2.1-1.8-3.8-4.5-5.2 2.7-1.4 4.5-3.1 4.5-5.2V3h-9z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
-                  <path d="M8.7 17.6c.4-1.5 1.8-2.6 3.3-3.4 1.5.8 2.9 1.9 3.3 3.4v2.2H8.7v-2.2z" fill="currentColor" />
-                </svg>
+                <img src="assets/hour-glass.png" alt="" class="home-next-hourglass" aria-hidden="true" />
               </div>
             </template>
 

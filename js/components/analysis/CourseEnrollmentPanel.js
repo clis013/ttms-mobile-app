@@ -294,9 +294,12 @@ export default {
             aria-label="Filter courses by student year and enrollment order"
             @click="adminCourseFilterOpen = !adminCourseFilterOpen"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-            </svg>
+            <img
+              :src="hasActiveCourseFilter ? 'assets/filter2.png' : 'assets/filter.png'"
+              alt=""
+              class="ui-filter-icon-img"
+              aria-hidden="true"
+            />
             <span v-if="adminCourseYear !== 'ALL'" class="ui-filter-badge-txt">{{ adminCourseYear }}</span>
             <span v-if="hasActiveCourseFilter" class="ui-filter-dot" aria-hidden="true"></span>
           </button>
