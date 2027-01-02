@@ -46,6 +46,7 @@ const api = {
   _cache: {},
   _pending: {},
   _dataListeners: [],
+  homeLoaded: false,
 
   /*Subscribe to timetable/venue updates so proactive clash detection re-runs automatically
   Used in: app.js (Core Controller - Clash auto-refresh)*/
@@ -502,15 +503,6 @@ const api = {
       id_kurikulum: null,
       name: "Bachelor in Computer Science (Data Engineering) with Honours"
     }
-  },
-
-  /*Used in: api.js (internal - Curriculum Timetable)*/
-  _normalizeCourseCode(code) {
-    const clean = String(code || "").trim().toUpperCase();
-    if (clean.startsWith("SCS")) {
-      return "SEC" + clean.slice(3);
-    }
-    return clean;
   },
 
   /*Active Programme (`kod_kursus`) list derived from shared `stat_students_dayhours` + `_programmeMetaMap`.
@@ -1385,22 +1377,6 @@ const api = {
   async getAdminAlerts() {
     if (!this.baseUrl && !this.localDbUrl) return null;
     //TODO (TEAMMATE): Run clash detection on TTMS schedule data + merge local DB notifications.
-    return null;
-  },
-
-  /*Workload & Density Analytics (Google Charts API in AnalysisPage.js):
-  - Lecturer hours: ?entity=stat_lecturers_dayhours&sesi={sesi}&semester={sem}
-  - Student density: ?entity=stat_students_dayhours&sesi={sesi}&semester={sem}
-  - Enrollment stats: ?entity=subjek_seksyen&sesi={sesi}&semester={sem}
-  Used in: api.js (wrapper for getPersonalWorkloadAnalysis)*/
-  async getWorkloadAnalysis(role) {
-    if (!this.baseUrl) return null;
-    if (role === "Admin") {
-      return this.getStudentDensityAnalysis();
-    }
-    if (role === "Student" || role === "Lecturer") {
-      return this.getPersonalWorkloadAnalysis(role);
-    }
     return null;
   },
 

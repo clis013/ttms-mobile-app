@@ -98,6 +98,8 @@ const vueApp = Vue.createApp({  //create vue application
       clashDemoMode: false,                         //control demo mode
       clashPollTimer: null,
       clashUpdateTimer: null,
+      prefetchTimer: null,
+      prefetchRunId: 0,
       route: {                                      //track the current page
         name: isAuthenticated ? "home" : "login",
         params: {}
@@ -193,9 +195,10 @@ const vueApp = Vue.createApp({  //create vue application
     };
     api.onDataUpdated(this.onTtmsDataUpdated);
 
-    //initial clash detection, when user has an active session when the application opens
+    //initial clash detection and quiet background prefetch when session is active
     if (this.isAuthenticated) {
       this.runClashScan(false);
+      this.startBackgroundPrefetch();
     }
 
     //periodic check TTMS data (every 5 min) for updated schedules or venues
@@ -223,6 +226,7 @@ const vueApp = Vue.createApp({  //create vue application
       window.clearTimeout(this.clashUpdateTimer);
       this.clashUpdateTimer = null;
     }
+    this.stopBackgroundPrefetch();
   },
 
   methods: {
@@ -306,6 +310,7 @@ const vueApp = Vue.createApp({  //create vue application
       this.currentRole = nextRole;
       this.roleMenuOpen = false;
       this.profileData = null;
+      api.homeLoaded = false;
       const session = auth.getSession();
       auth.setSession({
         ...session,
@@ -328,6 +333,79 @@ const vueApp = Vue.createApp({  //create vue application
       if (!isAllowedRoute(this.route.name, nextRole)) {
         this.navigate({ name: "home" });
       }
+      if (this.isAuthenticated) {
+        this.startBackgroundPrefetch();
+      }
+    },
+
+    //stops any pending background prefetch loop (on logout, unmount, or role switch)
+    stopBackgroundPrefetch() {
+      this.prefetchRunId += 1;
+      if (this.prefetchTimer && typeof window.clearTimeout === "function") {
+        window.clearTimeout(this.prefetchTimer);
+        this.prefetchTimer = null;
+      }
+    },
+
+    //quietly prefetches shared lists one by one after Home loads (pauses if user clicks something)
+    startBackgroundPrefetch() {
+      this.stopBackgroundPrefetch();
+      if (!this.isAuthenticated || typeof window.setTimeout !== "function") return;
+
+      const runId = this.prefetchRunId;
+      const role = this.currentRole;
+      const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+      this.prefetchTimer = window.setTimeout(async () => {
+        this.prefetchTimer = null;
+        const session = auth.getSession();
+        const userId = role === "Lecturer" ? (session.staffNo || session.username) : session.username;
+
+        //Ordered list of fast shared fetches for this role
+        const tasks = [
+          {
+            label: "Profile Modal",
+            run: async () => {
+              const profile = await api.getProfile(role, userId);
+              if (profile && this.currentRole === role) {
+                this.profileData = profile;
+              }
+            }
+          },
+          { label: "Venues List", run: () => api.getVenues() },
+          { label: "Lecturers List", run: () => api.getLecturers() }
+        ];
+
+        if (role === "Lecturer" || role === "Admin") {
+          tasks.push({ label: "Students List", run: () => api.getStudents() });
+        }
+        if (role === "Admin") {
+          tasks.push({ label: "Curriculums List", run: () => api.getCurriculums() });
+          tasks.push({ label: "Course Enrollment", run: () => api.getCourseEnrollmentAnalysis() });
+        }
+
+        console.log("[Prefetch] Stage 2 background queue started (" + role + ")");
+
+        for (let i = 0; i < tasks.length; i++) {
+          if (!this.isAuthenticated || this.prefetchRunId !== runId) return;
+
+          //Wait until HomePage finishes its initial load and no user fetch is running
+          while ((this.route.name === "home" && !api.homeLoaded) || Object.keys(api._pending).length > 0) {
+            await wait(400);
+            if (!this.isAuthenticated || this.prefetchRunId !== runId) return;
+          }
+
+          try {
+            await tasks[i].run();
+            console.log("[Prefetch] " + tasks[i].label + " prefetch done");
+          } catch (err) {
+            console.warn("[Prefetch] " + tasks[i].label + " prefetch skipped:", err);
+          }
+          await wait(250);
+        }
+
+        console.log("[Prefetch] All Stage 2 background prefetches done (" + role + ")");
+      }, 1500);
     },
 
     //toggle preview of generated clashing TTMS schedules for all 3 roles
@@ -359,7 +437,7 @@ const vueApp = Vue.createApp({  //create vue application
 
     // Proactively detects timetable & venue clashes in the background before user views Clash tab
     async runClashScan(forceRefresh = false) {
-      if (!this.isAuthenticated || this.clashDemoMode) return;
+      if (!this.isAuthenticated || this.clashDemoMode || this.clashLoading) return;
       const session = auth.getSession();
       const role = this.currentRole || session.role || "Student";
       const userId = role === "Admin"
@@ -372,16 +450,28 @@ const vueApp = Vue.createApp({  //create vue application
         this.clashReport = cached;
       }
 
+      // Let HomePage finish its fast initial load first before scanning clashes in the background
+      if (this.route.name === "home" && !api.homeLoaded && typeof window.setTimeout === "function") {
+        let waited = 0;
+        while (this.route.name === "home" && !api.homeLoaded && waited < 6000) {
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+          waited += 250;
+          if (!this.isAuthenticated || this.currentRole !== role || this.clashDemoMode) return;
+        }
+      }
+
       this.clashLoading = true;
       if (!this.clashReport || this.clashReport.role !== role) {
         this.clashError = "";
       }
+      console.log("[Prefetch] Clash detection started (" + role + ")");
       try {
         const report = await clashDetector.runDetection(role, { forceRefresh });
         // Ignore stale result if the user switched roles or logged out while scanning
         if (this.isAuthenticated && this.currentRole === role) {
           this.clashReport = report;
           this.clashError = "";
+          console.log("[Prefetch] Clash detection prefetch done (" + role + ") -> displayed");
         }
       } catch (err) {
         console.warn("[ClashDetector] Background scan failed:", err);
@@ -409,12 +499,16 @@ const vueApp = Vue.createApp({  //create vue application
       this.clashReport = null;
       this.clashError = "";
       this.clashDemoMode = false;
+      api.homeLoaded = false;
       this.navigate({ name: "home" });
       this.runClashScan(true);
+      this.startBackgroundPrefetch();
     },
 
-    // Called when ProfileSettingPage emits "logout" -> clears session and returns to Login
+    // Called when Profile modal triggers logout -> clears session and returns to Login
     handleLogout() {
+      this.stopBackgroundPrefetch();
+      api.homeLoaded = false;
       this.isAuthenticated = false;
       this.roleMenuOpen = false;
       this.profileModalOpen = false;

@@ -41,7 +41,7 @@ export default {
       loadingTimetable: false,
       nowTick: Date.now(),
       clockTimer: null,
-      adminCurrentDensity: null,
+      adminLowEnrollCount: null,
       adminOverloadedCount: null,
 
       // Sample schedules (displayed when demo/fallback account has no live TTMS records)
@@ -392,11 +392,11 @@ export default {
 
     // Computes Today's Snapshot:
     // - Student & Lecturer: Classes today, Class Hours today, and Clashes
-    // - Admin             : Current Student Density, Overloaded Lecturers, and Clashes
+    // - Admin             : Low Enrollment sections (<15), Overloaded Lecturers, and Clashes
     snapshotMetrics() {
       if (this.currentRole === "Admin") {
         return [
-          { value: this.adminCurrentDensity != null ? String(this.adminCurrentDensity) : "-", label: "Students Now" },
+          { value: this.adminLowEnrollCount != null ? String(this.adminLowEnrollCount) : "-", label: "Low Enroll" },
           { value: this.adminOverloadedCount != null ? String(this.adminOverloadedCount) : "-", label: "Overloaded" },
           { value: String(this.displayedAdminAlerts.length), label: "Clashes" }
         ];
@@ -433,8 +433,8 @@ export default {
 
       const todayBlocks = todayKey
         ? blocks
-            .filter((b) => (b.day || b.dayKey) === todayKey)
-            .sort((a, b) => (Number(a.startHour) || 0) - (Number(b.startHour) || 0))
+          .filter((b) => (b.day || b.dayKey) === todayKey)
+          .sort((a, b) => (Number(a.startHour) || 0) - (Number(b.startHour) || 0))
         : [];
 
       const todayHours = todayBlocks.reduce((sum, b) => sum + (Number(b.durationHours) || 1), 0);
@@ -500,26 +500,33 @@ export default {
       const session = auth.getSession();
 
       if (this.currentRole === "Admin") {
-        const [remoteAlerts, density, lecturerWl] = await Promise.all([
-          api.getAdminAlerts().catch(() => null),
-          api.getStudentDensityAnalysis().catch(() => null),
-          api.getFacultyLecturerWorkload().catch(() => null)
-        ]);
-        if (remoteAlerts) this.adminAlerts = remoteAlerts;
-        if (density && density.byDay) {
-          const now = api.getNow(this.nowTick);
-          const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-          const todayShort = dayNames[now.getDay()];
-          const curHour = now.getHours();
-          const dayInfo = density.byDay[todayShort];
-          const slot = dayInfo && Array.isArray(dayInfo.slots)
-            ? dayInfo.slots.find((s) => Number(s.hour) === curHour)
-            : null;
-          this.adminCurrentDensity = slot ? Number(slot.students) || 0 : 0;
-        }
-        if (lecturerWl && lecturerWl.summary) {
-          this.adminOverloadedCount = Number(lecturerWl.summary.overloadedCount) || 0;
-        }
+        api.getAdminAlerts()
+          .then((remoteAlerts) => {
+            if (remoteAlerts) this.adminAlerts = remoteAlerts;
+          })
+          .catch(() => null);
+
+        //Load fast Overloaded lecturer metric first, then signal homeLoaded = true
+        api.getFacultyLecturerWorkload()
+          .then((lecturerWl) => {
+            if (lecturerWl && lecturerWl.summary) {
+              this.adminOverloadedCount = Number(lecturerWl.summary.overloadedCount) || 0;
+            }
+          })
+          .catch(() => null)
+          .finally(() => {
+            api.homeLoaded = true;
+            console.log("[Home] Overloaded lecturers done -> displayed:", this.adminOverloadedCount, "| homeLoaded = true");
+          });
+
+        //Load Low Enrollment (<15) section count (reuses subjek_seksyen cache, 0 extra requests)
+        api.getCourseEnrollmentAnalysis()
+          .then((result) => {
+            const courses = (result && Array.isArray(result.courses)) ? result.courses : [];
+            this.adminLowEnrollCount = courses.reduce((sum, c) => sum + (Number(c.lowSectionCount) || 0), 0);
+            console.log("[Home] Low enrollment sections done -> displayed:", this.adminLowEnrollCount);
+          })
+          .catch(() => null);
         return;
       }
 
@@ -527,7 +534,10 @@ export default {
         this.currentRole === "Lecturer"
           ? session.staffNo || session.username
           : session.username;
-      if (!userId && session.role === this.currentRole) return;
+      if (!userId && session.role === this.currentRole) {
+        api.homeLoaded = true;
+        return;
+      }
 
       this.loadingTimetable = true;
       try {
@@ -540,6 +550,8 @@ export default {
         console.warn("[TTMS Home] Failed to fetch live timetable:", err);
       } finally {
         this.loadingTimetable = false;
+        api.homeLoaded = true;
+        console.log("[Home] Personal timetable done (" + this.currentRole + ") -> displayed | homeLoaded = true");
       }
     },
 
